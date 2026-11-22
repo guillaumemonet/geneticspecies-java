@@ -46,7 +46,8 @@ les modifier ni les convertir sur disque.
 ```
 
 Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte ou actionner un interrupteur proche.
-F : vol libre sans collisions (exploration). Échap pour quitter.
+F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
+Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
 ### Carte graphique
@@ -88,7 +89,8 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
-| `LevelNN.Explode`, `Winsiz*`, `Stage*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
+| `StageNN.langue` | écrans de la station : une étape par dizaine de niveaux (0x, 1x, 2x, 3x), une zone par niveau | structure repérée |
+| `LevelNN.Explode`, `Winsiz*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
 
 ### Vérifications
 
@@ -134,7 +136,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Ouverture des portes avec leur son, objets animés
 - [x] Murs animés (ventilateurs…), ennemis infranchissables
 - [x] Interrupteurs muraux (bascule de texture et son)
-- [ ] Ascenseurs entre niveaux
+- [x] Changement de niveau dans le moteur (Page suivante / précédente)
+- [ ] Écran de la station (choix du niveau) et sortie par les ascenseurs
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son

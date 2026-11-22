@@ -28,7 +28,7 @@ final class PlayerMovement implements ActionListener {
     private static final String FLY = "VolLibre";
 
     private final Camera cam;
-    private final LevelScene scene;
+    private LevelScene scene;
     private boolean forward;
     private boolean back;
     private boolean left;
@@ -37,6 +37,11 @@ final class PlayerMovement implements ActionListener {
 
     PlayerMovement(Camera cam, LevelScene scene) {
         this.cam = cam;
+        this.scene = scene;
+    }
+
+    /** Changement de niveau. */
+    void setScene(LevelScene scene) {
         this.scene = scene;
     }
 

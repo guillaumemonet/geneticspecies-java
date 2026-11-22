@@ -10,34 +10,45 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
+import com.jme3.scene.Node;
 import com.jme3.system.AppSettings;
 import com.jme3.util.BufferUtils;
+import fov.gs.data.GsFile;
 import fov.gs.data.Level;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.lwjgl.opengl.GL11;
 
 /**
- * Visite libre d'un niveau Genetic Species, decode a la volee depuis les fichiers
- * d'origine du joueur. Aucune donnee du jeu n'est embarquee.
+ * Visite d'un niveau Genetic Species, decode a la volee depuis les fichiers d'origine du
+ * joueur. Aucune donnee du jeu n'est embarquee.
  *
  * <pre>
  * arguments : [niveau, ex. 01] [dossier GeneticSpecies]
+ * Page suivante / precedente : niveau suivant / precedent
  * -Dgs.shot=fichier.png : capture d'ecran apres quelques images, puis sortie
  * -Dgs.cam=x,y,z        : position de la camera (x = colonne, z = rangee, y = hauteur)
  * -Dgs.yaw=degres       : cap ; 0 = vers +Z (rangees croissantes), 90 = vers +X,
  *                         -90 = vers -X, 180 = vers -Z (camera jME sans rotation : +Z)
  * </pre>
+ *
+ * Dans le jeu, les niveaux se choisissent sur un ecran de la station (fichiers
+ * StageNN.langue, un par dizaine de niveaux) ; cet ecran n'est pas encore reproduit.
  */
 public final class Main extends SimpleApplication {
 
     private static final Path DEFAULT_DATA = Path.of("..", "sources", "Genetics", "GeneticSpecies");
+    private static final Pattern LEVEL_MAP = Pattern.compile("Level(\\d\\d)\\.Map");
 
     /** Rendus qui trahissent la puce integree d'un portable a double carte. */
     private static final Pattern INTEGRATED = Pattern.compile(
@@ -48,22 +59,23 @@ public final class Main extends SimpleApplication {
     /** Distance a laquelle on actionne un interrupteur (une de ses cellules). */
     private static final float SWITCH_REACH = 2.5f;
 
-    /** Action : ouvrir une porte proche, sinon actionner l'interrupteur le plus proche. */
-    private void use() {
-        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) == 0) {
-            scene.useSwitchNear(cam.getLocation(), SWITCH_REACH);
-        }
-    }
-
-    private final Level level;
+    private final Path data;
+    private final List<String> levels;
     private final Path shot;
     private final int shotFrame = Integer.getInteger("gs.frames", 30);
+    private Level level;
     private LevelScene scene;
+    private Node sceneRoot;
+    private FilterPostProcessor fpp;
     private PlayerMovement movement;
+    private BitmapText hud;
+    private String gpu = "";
     private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
 
-    private Main(Level level, Path shot) {
+    private Main(Path data, List<String> levels, Level level, Path shot) {
+        this.data = data;
+        this.levels = levels;
         this.level = level;
         this.shot = shot;
     }
@@ -74,9 +86,9 @@ public final class Main extends SimpleApplication {
         Level level = Level.load(data, number);
         String shotProp = System.getProperty("gs.shot");
 
-        Main app = new Main(level, shotProp == null ? null : Path.of(shotProp));
+        Main app = new Main(data, availableLevels(data), level, shotProp == null ? null : Path.of(shotProp));
         AppSettings s = new AppSettings(true);
-        s.setTitle("Genetic Species - niveau " + number);
+        s.setTitle("Genetic Species");
         s.setResolution(1280, 720);
         s.setVSync(true);
         s.setGammaCorrection(false);
@@ -86,53 +98,122 @@ public final class Main extends SimpleApplication {
         app.start();
     }
 
+    /** Numeros des niveaux jouables du dossier (fichier Map avec l'en-tete Genetic_Species). */
+    static List<String> availableLevels(Path data) throws IOException {
+        List<String> out = new ArrayList<>();
+        try (Stream<Path> s = Files.list(data)) {
+            for (Path p : s.sorted().toList()) {
+                Matcher m = LEVEL_MAP.matcher(p.getFileName().toString());
+                if (m.matches() && GsFile.isGsFile(Files.readAllBytes(p))) {
+                    out.add(m.group(1));
+                }
+            }
+        }
+        return out;
+    }
+
     @Override
     public void simpleInitApp() {
-        String gpu = checkGpu();
-
-        scene = new LevelScene(level, assetManager);
-        long t0 = System.nanoTime();
-        rootNode.attachChild(scene.build());
-        scene.setSounds(new Sounds(level.samples(), rootNode));
-        System.out.printf(Locale.ROOT, "Niveau %s construit en %d ms : %s%n", level.number(),
-                (System.nanoTime() - t0) / 1_000_000, scene.stats());
-
+        gpu = checkGpu();
         viewPort.setBackgroundColor(ColorRGBA.Black);
         cam.setFrustumPerspective(70f, (float) cam.getWidth() / cam.getHeight(), 0.05f, 400f);
-        if (!"off".equals(System.getProperty("gs.shade"))) {
-            // assombrissement a la distance calcule comme le jeu (en-tete du niveau, $5E626)
-            FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
-            fpp.addFilter(new ShadeFilter(level.map()));
-            viewPort.addProcessor(fpp);
-        }
-        String camProp = System.getProperty("gs.cam");
-        cam.setLocation(camProp != null ? parseVec(camProp) : scene.startPosition());
-        String yawProp = System.getProperty("gs.yaw");
-        float yaw = yawProp != null ? Float.parseFloat(yawProp) : scene.startYaw();
-        cam.setRotation(new Quaternion().fromAngles(0, yaw * FastMath.DEG_TO_RAD, 0));
         flyCam.setDragToRotate(false);
+
+        hud = new BitmapText(guiFont);
+        hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
+        guiNode.attachChild(hud);
+        if (shot != null) {
+            // capture propre pour la documentation ; l'avertissement reste dans la console
+            guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+
+        showLevel(level);
+        String camProp = System.getProperty("gs.cam");
+        if (camProp != null) {
+            cam.setLocation(parseVec(camProp));
+        }
+        String yawProp = System.getProperty("gs.yaw");
+        if (yawProp != null) {
+            cam.setRotation(new Quaternion().fromAngles(0, Float.parseFloat(yawProp) * FastMath.DEG_TO_RAD, 0));
+        }
+
         movement = new PlayerMovement(cam, scene);
         movement.register(inputManager);
         inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
+        inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
+        inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
-            if (pressed) {
-                use();
+            if (!pressed) {
+                return;
             }
-        }, "Ouvrir");
+            switch (name) {
+                case "Ouvrir" -> use();
+                case "NiveauSuivant" -> changeLevel(+1);
+                case "NiveauPrecedent" -> changeLevel(-1);
+                default -> {
+                }
+            }
+        }, "Ouvrir", "NiveauSuivant", "NiveauPrecedent");
+
+        // essai : enchainer N changements de niveau dans la meme fenetre
+        for (int i = 0; i < Integer.getInteger("gs.cycle", 0); i++) {
+            changeLevel(+1);
+        }
         if (Boolean.getBoolean("gs.open")) {
             System.out.println("Portes ouvertes au depart : " + scene.openDoorsNear(cam.getLocation(), DOOR_REACH));
         }
         if (Boolean.getBoolean("gs.use")) {
             System.out.println("Interrupteur actionne au depart : " + scene.useSwitchNear(cam.getLocation(), SWITCH_REACH));
         }
+    }
 
-        BitmapText hud = new BitmapText(guiFont);
-        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / actionner, F : vol libre, Echap : quitter\n" + gpu);
-        hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
-        guiNode.attachChild(hud);
-        if (shot != null) {
-            // capture propre pour la documentation ; l'avertissement reste dans la console
-            guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+    /** Construit la scene du niveau et place le joueur a son depart. */
+    private void showLevel(Level lvl) {
+        if (sceneRoot != null) {
+            rootNode.detachChild(sceneRoot);
+        }
+        if (fpp != null) {
+            viewPort.removeProcessor(fpp);
+            fpp = null;
+        }
+        level = lvl;
+        scene = new LevelScene(lvl, assetManager);
+        long t0 = System.nanoTime();
+        sceneRoot = scene.build();
+        rootNode.attachChild(sceneRoot);
+        scene.setSounds(new Sounds(lvl.samples(), sceneRoot));
+        System.out.printf(Locale.ROOT, "Niveau %s construit en %d ms : %s%n", lvl.number(),
+                (System.nanoTime() - t0) / 1_000_000, scene.stats());
+
+        if (!"off".equals(System.getProperty("gs.shade"))) {
+            // assombrissement a la distance calcule comme le jeu (en-tete du niveau, $5E626)
+            fpp = new FilterPostProcessor(assetManager);
+            fpp.addFilter(new ShadeFilter(lvl.map()));
+            viewPort.addProcessor(fpp);
+        }
+        cam.setLocation(scene.startPosition());
+        cam.setRotation(new Quaternion().fromAngles(0, scene.startYaw() * FastMath.DEG_TO_RAD, 0));
+        if (movement != null) {
+            movement.setScene(scene);
+        }
+        hud.setText("Genetic Species - niveau " + lvl.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / "
+                + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter\n" + gpu);
+    }
+
+    private void changeLevel(int step) {
+        int i = levels.indexOf(level.number());
+        String next = levels.get(Math.floorMod(i + step, levels.size()));
+        try {
+            showLevel(Level.load(data, next));
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Niveau " + next + " illisible : " + e.getMessage());
+        }
+    }
+
+    /** Action : ouvrir une porte proche, sinon actionner l'interrupteur le plus proche. */
+    private void use() {
+        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) == 0) {
+            scene.useSwitchNear(cam.getLocation(), SWITCH_REACH);
         }
     }
 
