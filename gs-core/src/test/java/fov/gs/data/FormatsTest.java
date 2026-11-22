@@ -408,6 +408,30 @@ class FormatsTest {
             }
         }
 
+        // reseau des ascenseurs : chaque ascenseur decrit existe dans son niveau, chaque
+        // destination vise un niveau present et un point d'arrivee existant
+        assertEquals(List.of(new StageFile.Destination(0x01, 1), new StageFile.Destination(0x03, 0)),
+                StageFile.forLevel(dir, "01").destinations(0x01, 1));
+        int links = 0;
+        for (String stage : List.of("0", "1", "2", "3")) {
+            StageFile sf = StageFile.forLevel(dir, stage + "1");
+            for (int lv = 0; lv < 0x40; lv++) {
+                for (int lift = 0; lift < 4; lift++) {
+                    for (StageFile.Destination d : sf.destinations(lv, lift)) {
+                        if (d.isStation()) {
+                            continue;
+                        }
+                        Path target = dir.resolve("Level" + d.levelName() + ".Map");
+                        assertTrue(Files.exists(target), "Stage0" + stage + " : " + d);
+                        LevelMap tm = new LevelMap(GsFile.read(target));
+                        assertTrue(d.arrival() < tm.arrivals().size(), "Stage0" + stage + " : " + d);
+                        links++;
+                    }
+                }
+            }
+        }
+        assertTrue(links > 50, links + " liaisons");
+
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());
         assertTrue(new WallTextures(walls).present().size() > 40);
