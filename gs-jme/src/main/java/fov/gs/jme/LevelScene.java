@@ -130,6 +130,7 @@ final class LevelScene {
         WallTextures wt = level.walls();
         Map<Integer, MeshBuilder> byTexture = new HashMap<>();
         int[][] dirs = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}}; // nord, sud, ouest, est
+        Map<Integer, Switch> switchOfCell = groupSwitches(map, wt);
         for (int z = 0; z < LevelMap.HEIGHT; z++) {
             for (int x = 0; x < LevelMap.WIDTH; x++) {
                 int cell = map.wallCell(x, z);
@@ -154,7 +155,9 @@ final class LevelScene {
                     if (LevelMap.isSolid(map.wallCell(nx, nz))) {
                         continue;
                     }
-                    addWallFace(byTexture.computeIfAbsent(tex, t -> new MeshBuilder()), x, z, d, u0, u1);
+                    Switch sw = switchOfCell.get(z * LevelMap.WIDTH + x);
+                    addWallFace(sw != null ? sw.mesh : byTexture.computeIfAbsent(tex, t -> new MeshBuilder()),
+                            x, z, d, u0, u1);
                     wallFaces++;
                 }
             }
@@ -179,8 +182,112 @@ final class LevelScene {
             }
             node.attachChild(g);
         }
+        for (Switch sw : new java.util.LinkedHashSet<>(switchOfCell.values())) {
+            sw.geometry = new Geometry("interrupteur" + sw.texture, sw.mesh.build());
+            sw.geometry.setMaterial(wallMaterial(sw.texture));
+            node.attachChild(sw.geometry);
+            switches.add(sw);
+        }
         return node;
     }
+
+    /**
+     * Interrupteur mural : groupe de cellules contigues portant une texture qui a une
+     * bascule dans Walls (entree 256). L'actionner remplace la texture du groupe ($52CE8 :
+     * le jeu cherche les 4 cellules voisines de meme texture et garde le numero de bande).
+     */
+    static final class Switch {
+        int texture;
+        final List<Integer> cells = new ArrayList<>();
+        final MeshBuilder mesh = new MeshBuilder();
+        Geometry geometry;
+        Vector3f center;
+    }
+
+    private Map<Integer, Switch> groupSwitches(LevelMap map, WallTextures wt) {
+        Map<Integer, Switch> out = new HashMap<>();
+        for (int z = 0; z < LevelMap.HEIGHT; z++) {
+            for (int x = 0; x < LevelMap.WIDTH; x++) {
+                int key = z * LevelMap.WIDTH + x;
+                if (out.containsKey(key) || !map.isVisibleWall(x, z)) {
+                    continue;
+                }
+                int tex = LevelMap.wallStrip(map.wallCell(x, z)) / WallTextures.STRIPS_PER_TEXTURE;
+                if (wt.switchTarget(tex) < 0 || !wt.exists(wt.switchTarget(tex))) {
+                    continue;
+                }
+                Switch sw = new Switch();
+                sw.texture = tex;
+                java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+                queue.add(key);
+                out.put(key, sw);
+                float cx = 0;
+                float cz = 0;
+                while (!queue.isEmpty()) {
+                    int k = queue.poll();
+                    sw.cells.add(k);
+                    int kx = k % LevelMap.WIDTH;
+                    int kz = k / LevelMap.WIDTH;
+                    cx += kx + 0.5f;
+                    cz += kz + 0.5f;
+                    int[][] nb = {{kx - 1, kz}, {kx + 1, kz}, {kx, kz - 1}, {kx, kz + 1}};
+                    for (int[] n : nb) {
+                        if (n[0] < 0 || n[1] < 0 || n[0] >= LevelMap.WIDTH || n[1] >= LevelMap.HEIGHT) {
+                            continue;
+                        }
+                        int nk = n[1] * LevelMap.WIDTH + n[0];
+                        if (!out.containsKey(nk) && map.isVisibleWall(n[0], n[1])
+                                && LevelMap.wallStrip(map.wallCell(n[0], n[1])) / WallTextures.STRIPS_PER_TEXTURE == tex) {
+                            out.put(nk, sw);
+                            queue.add(nk);
+                        }
+                    }
+                }
+                sw.center = new Vector3f(cx / sw.cells.size(), WALL_HEIGHT / 2, cz / sw.cells.size());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Actionne l'interrupteur le plus proche a moins de {@code reach} cases (d'une de ses
+     * cellules) ; renvoie vrai s'il a bascule. Son : octet +0x6E de l'en-tete du niveau
+     * (254 dans tous les niveaux), lu par le code de l'interrupteur ($52E3A).
+     */
+    boolean useSwitchNear(Vector3f where, float reach) {
+        Switch best = null;
+        float bestD = reach * reach;
+        for (Switch sw : switches) {
+            for (int k : sw.cells) {
+                float dx = (k % LevelMap.WIDTH) + 0.5f - where.x;
+                float dz = (k / LevelMap.WIDTH) + 0.5f - where.z;
+                float d = dx * dx + dz * dz;
+                if (d <= bestD) {
+                    bestD = d;
+                    best = sw;
+                }
+            }
+        }
+        if (best == null) {
+            return false;
+        }
+        int target = level.walls().switchTarget(best.texture);
+        if (target < 0 || !level.walls().exists(target)) {
+            return false;
+        }
+        best.texture = target;
+        best.geometry.setMaterial(wallMaterial(target));
+        if (sounds != null) {
+            sounds.play(level.map().switchSound(), best.center);
+        }
+        return true;
+    }
+
+    int switchCount() {
+        return switches.size();
+    }
+
+    private final List<Switch> switches = new ArrayList<>();
 
     private final Map<Integer, Material> wallMaterials = new HashMap<>();
 

@@ -45,6 +45,15 @@ public final class Main extends SimpleApplication {
 
     /** Distance a laquelle Espace ou E ouvre une porte (centre de la porte, en cellules). */
     private static final float DOOR_REACH = 3.5f;
+    /** Distance a laquelle on actionne un interrupteur (une de ses cellules). */
+    private static final float SWITCH_REACH = 2.5f;
+
+    /** Action : ouvrir une porte proche, sinon actionner l'interrupteur le plus proche. */
+    private void use() {
+        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) == 0) {
+            scene.useSwitchNear(cam.getLocation(), SWITCH_REACH);
+        }
+    }
 
     private final Level level;
     private final Path shot;
@@ -107,15 +116,18 @@ public final class Main extends SimpleApplication {
         inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
             if (pressed) {
-                scene.openDoorsNear(cam.getLocation(), DOOR_REACH);
+                use();
             }
         }, "Ouvrir");
         if (Boolean.getBoolean("gs.open")) {
             System.out.println("Portes ouvertes au depart : " + scene.openDoorsNear(cam.getLocation(), DOOR_REACH));
         }
+        if (Boolean.getBoolean("gs.use")) {
+            System.out.println("Interrupteur actionne au depart : " + scene.useSwitchNear(cam.getLocation(), SWITCH_REACH));
+        }
 
         BitmapText hud = new BitmapText(guiFont);
-        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir, F : vol libre, Echap : quitter\n" + gpu);
+        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / actionner, F : vol libre, Echap : quitter\n" + gpu);
         hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
         guiNode.attachChild(hud);
         if (shot != null) {
