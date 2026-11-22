@@ -273,8 +273,13 @@ final class LevelScene {
         if (target < 0 || !level.walls().exists(target)) {
             return false;
         }
+        int shift = (target - best.texture) * WallTextures.STRIPS_PER_TEXTURE;
+        for (int k : best.cells) {
+            stripOverride.put(k, wallStripAt(k) + shift);
+        }
         best.texture = target;
         best.geometry.setMaterial(wallMaterial(target));
+        switchUsed = true;
         if (sounds != null) {
             sounds.play(level.map().switchSound(), best.center);
         }
@@ -456,6 +461,7 @@ final class LevelScene {
                 t.center = new Vector3f(p.column() + 0.5f, 0, p.row() + 0.5f);
                 t.radius = spriteSizes.get(first)[0] / 2;
                 t.hp = ot.strength();
+                t.startCell = p.row() * LevelMap.WIDTH + p.column();
                 t.destroyFirst = ot.destroyFirst();
                 t.destroyLast = ot.destroyLast();
                 t.cells.addAll(lastSolid);
@@ -472,6 +478,7 @@ final class LevelScene {
             a.geometry = g;
             a.number = e.type();
             a.center = new Vector3f(e.column() + 0.5f, 0, e.row() + 0.5f);
+            a.startCell = e.row() * LevelMap.WIDTH + e.column();
             a.radius = spriteSizes.get(e.type())[0] / 2;
             ObjectFrames.EnemyType et = level.objects().enemyType(e.type());
             a.hp = et.strength();
@@ -516,6 +523,8 @@ final class LevelScene {
         int destroyLast;
         /** Cases bloquees par la cible, liberees a sa destruction. */
         final List<Integer> cells = new ArrayList<>();
+        /** Case de placement (rangee * 256 + colonne) : identifiant pour les scripts. */
+        int startCell;
         /** Temps depuis la destruction, -1 tant qu'elle tient. */
         float deadT = -1;
 
@@ -823,24 +832,124 @@ final class LevelScene {
             e.hitT = 0.25f;
         }
         if (killed) {
-            best.deadT = 0;
-            for (int k : best.cells) {
-                removeSolid(k);
-            }
-            if (sounds != null) {
-                sounds.play(of.sound(ObjectFrames.SoundEvent.DESTROY, best.number), best.center);
-            }
-            if (!(best instanceof EnemyActor)) {
-                List<Integer> frames = new ArrayList<>();
-                for (int f = best.destroyFirst; f <= best.destroyLast; f++) {
-                    frames.add(f);
-                }
-                best.geometry.removeControl(SpriteAnim.class);
-                best.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
-            }
+            destroy(best);
         }
         return new Shot((best instanceof EnemyActor ? "ennemi " : "objet ") + Integer.toHexString(best.number),
                 bestT, killed);
+    }
+
+    /** Detruit la cible : cases liberees, son de destruction, images de destruction. */
+    private void destroy(Target t) {
+        t.deadT = 0;
+        t.hp = Math.min(t.hp, 0);
+        for (int k : t.cells) {
+            removeSolid(k);
+        }
+        if (sounds != null) {
+            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.DESTROY, t.number), t.center);
+        }
+        if (!(t instanceof EnemyActor)) {
+            List<Integer> frames = new ArrayList<>();
+            for (int f = t.destroyFirst; f <= t.destroyLast; f++) {
+                frames.add(f);
+            }
+            t.geometry.removeControl(SpriteAnim.class);
+            t.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
+        }
+    }
+
+    // ---------------------------------------------------------------- scripts
+
+    /** Cases des portes verrouillees contre lesquelles le joueur a bute depuis le dernier appel. */
+    private final java.util.Set<Integer> touchedLocked = new java.util.HashSet<>();
+    private boolean switchUsed;
+    /** Bandes murales changees par les interrupteurs et les scripts. */
+    private final Map<Integer, Integer> stripOverride = new HashMap<>();
+
+    /** Portes verrouillees touchees par le joueur depuis le dernier appel (remis a zero). */
+    java.util.Set<Integer> takeTouchedLockedDoors() {
+        java.util.Set<Integer> out = new java.util.HashSet<>(touchedLocked);
+        touchedLocked.clear();
+        return out;
+    }
+
+    /** Un interrupteur a-t-il ete actionne depuis le dernier appel (remis a zero) ? */
+    boolean takeSwitchUsed() {
+        boolean b = switchUsed;
+        switchUsed = false;
+        return b;
+    }
+
+    /** Porte couvrant la case (rangee * 256 + colonne), null sinon. */
+    Door doorAt(int cell) {
+        for (Door d : doors) {
+            if (d.cells.contains(cell)) {
+                return d;
+            }
+        }
+        return null;
+    }
+
+    void playDoorSound(Door d, boolean opening) {
+        if (sounds != null) {
+            sounds.play(opening ? d.openSound : d.closeSound, d.center);
+        }
+    }
+
+    int wallStripAt(int cell) {
+        Integer o = stripOverride.get(cell);
+        return o != null ? o : LevelMap.wallStrip(level.map().wallCell(cell % LevelMap.WIDTH, cell / LevelMap.WIDTH));
+    }
+
+    /**
+     * Change la bande murale d'une case ; seule la texture d'un groupe d'interrupteur peut
+     * changer a l'ecran (les autres murs sont fusionnes par texture). Faux sinon.
+     */
+    boolean setWallStrip(int cell, int strip) {
+        stripOverride.put(cell, strip);
+        int tex = strip / WallTextures.STRIPS_PER_TEXTURE;
+        for (Switch sw : switches) {
+            if (sw.cells.contains(cell)) {
+                if (sw.texture != tex && level.walls().exists(tex)) {
+                    sw.texture = tex;
+                    sw.geometry.setMaterial(wallMaterial(tex));
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Cible (objet destructible ou ennemi) placee sur la case, null sinon. */
+    Target targetAt(int cell) {
+        for (Target t : targets) {
+            if (t.startCell == cell) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    void destroyAt(int cell) {
+        Target t = targetAt(cell);
+        if (t != null && t.alive()) {
+            destroy(t);
+        }
+    }
+
+    int enemiesAlive() {
+        int n = 0;
+        for (Target t : targets) {
+            if (t instanceof EnemyActor && t.alive()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    boolean enemyAlive(int startCell) {
+        Target t = targetAt(startCell);
+        return t instanceof EnemyActor && t.alive();
     }
 
     private boolean closedDoorAt(int key) {
@@ -1135,18 +1244,43 @@ final class LevelScene {
         return mats;
     }
 
-    /** Ouvre les portes fermees dont le centre est a moins de {@code reach} unites ; renvoie leur nombre. */
+    /**
+     * Ouvre les portes fermees dont le centre est a moins de {@code reach} unites ; renvoie
+     * leur nombre. Une porte verrouillee par le script reste fermee ; si c'est le joueur
+     * qui pousse, elle est notee comme touchee ($53858 : le jeu retient la porte en $563E8).
+     */
     int openDoorsNear(Vector3f where, float reach) {
+        return openDoorsNear(where, reach, true);
+    }
+
+    int openDoorsNear(Vector3f where, float reach, boolean byPlayer) {
         int n = 0;
         for (Door d : doors) {
             float dx = d.center.x - where.x;
             float dz = d.center.z - where.z;
-            if (dx * dx + dz * dz <= reach * reach && d.open()) {
+            if (dx * dx + dz * dz > reach * reach) {
+                continue;
+            }
+            if (d.locked) {
+                if (byPlayer && d.state() == Door.State.CLOSED) {
+                    touchedLocked.addAll(d.cells);
+                }
+                continue;
+            }
+            if (d.open()) {
                 if (sounds != null) {
                     sounds.play(d.openSound, d.center);
                 }
                 n++;
             }
+        }
+        return n;
+    }
+
+    int lockedDoorCount() {
+        int n = 0;
+        for (Door d : doors) {
+            n += d.locked ? 1 : 0;
         }
         return n;
     }
@@ -1188,7 +1322,7 @@ final class LevelScene {
         // portes qu'il touche
         for (Target t : targets) {
             if (t instanceof EnemyActor e && e.alive() && e.alerted && e.moving) {
-                openDoorsNear(e.center, 1.5f);
+                openDoorsNear(e.center, 1.5f, false);
             }
         }
         for (Door d : doors) {
@@ -1276,6 +1410,8 @@ final class LevelScene {
         final java.util.Set<Integer> blocked = new java.util.HashSet<>();
         private State state = State.CLOSED;
         private float t;
+        /** Verrouillee par le script du niveau (bit 7 de +0x23 dans le jeu). */
+        boolean locked;
 
         Door(List<Material> frames, Vector3f center, int openSound, int closeSound) {
             this.frames = frames;
