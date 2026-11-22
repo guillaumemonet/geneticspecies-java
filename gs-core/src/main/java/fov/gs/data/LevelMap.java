@@ -168,6 +168,20 @@ public final class LevelMap {
         return (cell & 0x0800) != 0;
     }
 
+    /**
+     * Case ou peut se trouver le centre du joueur : ni pleine, ni dans la marge de
+     * collision (bit 0800). Verifie : la case de depart est libre dans les 19 niveaux. Les
+     * portes fermees ne sont pas dans la grille (sous une porte de 4 cases, le motif courant
+     * est bloquee-libre-libre-bloquee) : le moteur les ajoute a l'execution.
+     */
+    public boolean isWalkable(int x, int y) {
+        if (x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) {
+            return false;
+        }
+        int c = wallCell(x, y);
+        return !isSolid(c) && !isBlocked(c);
+    }
+
     /** Bande de LevelNN.Walls d'un mur visible. */
     public static int wallStrip(int cell) {
         return cell & 0xFF;

@@ -51,6 +51,8 @@ public final class Main extends SimpleApplication {
     private final Path shot;
     private final int shotFrame = Integer.getInteger("gs.frames", 30);
     private LevelScene scene;
+    private PlayerMovement movement;
+    private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
 
     private Main(Level level, Path shot) {
@@ -102,12 +104,9 @@ public final class Main extends SimpleApplication {
         String yawProp = System.getProperty("gs.yaw");
         float yaw = yawProp != null ? Float.parseFloat(yawProp) : scene.startYaw();
         cam.setRotation(new Quaternion().fromAngles(0, yaw * FastMath.DEG_TO_RAD, 0));
-        flyCam.setMoveSpeed(8f);
         flyCam.setDragToRotate(false);
-        // Espace est pris par la camera libre (monter) : on le lui retire pour les portes
-        if (inputManager.hasMapping("FLYCAM_Rise")) {
-            inputManager.deleteMapping("FLYCAM_Rise");
-        }
+        movement = new PlayerMovement(cam, scene);
+        movement.register(inputManager);
         inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
             if (pressed) {
@@ -119,7 +118,7 @@ public final class Main extends SimpleApplication {
         }
 
         BitmapText hud = new BitmapText(guiFont);
-        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir, Echap : quitter\n" + gpu);
+        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir, F : vol libre, Echap : quitter\n" + gpu);
         hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
         guiNode.attachChild(hud);
         if (shot != null) {
@@ -155,6 +154,19 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (walkSeconds > 0) {
+            // essai automatique : avancer pendant gs.walk secondes (pas de temps borne pour
+            // ne pas sauter une case au premier tour, gonfle par le chargement)
+            movement.holdForward(true);
+            tpf = Math.min(tpf, 1f / 30f);
+            walkSeconds -= tpf;
+            if (walkSeconds <= 0) {
+                movement.holdForward(false);
+                System.out.printf(Locale.ROOT, "Position apres la marche : x=%.2f z=%.2f%n",
+                        cam.getLocation().x, cam.getLocation().z);
+            }
+        }
+        movement.update(tpf);
         if (shot == null) {
             return;
         }

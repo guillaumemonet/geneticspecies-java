@@ -16,7 +16,8 @@ d'origine sont décodés à la volée, en mémoire, au chargement de chaque nive
 *Captures du moteur actuel. Tout est lu directement dans les fichiers du jeu : murs, sol et
 plafond du niveau, objets animés, halos translucides rendus d'après les tables de mélange
 d'origine, ennemis orientés selon l'angle de vue, portes qui s'ouvrent avec leur son,
-lampes qui clignotent, départ du joueur. Pas encore de collisions ni de jeu proprement dit.*
+lampes qui clignotent, départ du joueur, collisions avec les murs et les portes fermées.
+Pas encore de combat ni d'interface de jeu.*
 
 ---
 
@@ -44,7 +45,8 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD et souris. Espace ou E : ouvrir une porte proche. Échap pour quitter.
+Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte proche.
+F : vol libre sans collisions (exploration). Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
 ### Carte graphique
@@ -109,7 +111,9 @@ sont couvertes par les tests sur les 19 niveaux :
 - **animations** : l'octet de comportement des fiches distingue boucle (gemmes), intervalles
   aléatoires (lampes) et animation déclenchée (portes), sans exception sur les 19 niveaux ;
 - **sons** : six tableaux par événement dans `Objects` ; seules les portes ont un son
-  d'ouverture et de fermeture, et un son absent de la banque n'est pas joué, comme dans le jeu.
+  d'ouverture et de fermeture, et un son absent de la banque n'est pas joué, comme dans le jeu ;
+- **collisions** : la case de départ est libre dans les 19 niveaux ; les portes fermées ne
+  figurent pas dans la grille (passage central libre sous 854 portes), le moteur les ajoute.
 
 ![Plan du niveau 38 reconstitué depuis LevelNN.Map](docs/screenshots/niveau38-plan.jpg)
 
@@ -124,7 +128,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Ouverture des portes avec leur son, objets animés
 - [ ] Fermeture automatique, ascenseurs, textures murales animées
 - [ ] Animations des ennemis (8 directions), comportement
-- [ ] Collisions, armes, interface
+- [x] Collisions (marge de la grille, portes fermées)
+- [ ] Armes, combat, interface
 
 ## Crédits
 
