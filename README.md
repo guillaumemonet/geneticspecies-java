@@ -15,8 +15,8 @@ d'origine sont décodés à la volée, en mémoire, au chargement de chaque nive
 
 *Captures du moteur actuel. Tout est lu directement dans les fichiers du jeu : murs, sol et
 plafond du niveau, objets animés, halos translucides rendus d'après les tables de mélange
-d'origine, ennemis orientés selon l'angle de vue, départ du joueur. Pas encore de portes,
-de sons ni de jeu proprement dit.*
+d'origine, ennemis orientés selon l'angle de vue, portes fermées en travers des couloirs,
+départ du joueur. Pas encore d'ouverture des portes, de sons ni de jeu proprement dit.*
 
 ---
 
@@ -83,7 +83,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Map` | grille 256 × 128 des murs, zones et graphe de navigation, objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie |
 | `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes | complet |
 | `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31), animations | complet |
-| `LevelNN.Objects` | sprites en colonnes RLE ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) | images et fiches d'objets ; fiches d'ennemis partielles |
+| `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle | complet |
 | `LevelNN.Alpha` | 13 tables de mélange 256 × 256 pour les images translucides | complet, rendu GPU ajusté sur les tables |
 | `LevelNN.Explode`, `Winsiz*`, `Stage*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
@@ -101,7 +101,11 @@ sont couvertes par les tests sur les 19 niveaux :
 - **sens des sprites** : les personnages tiennent leur arme de la main droite ;
 - **murs** : toute cellule pleine qui touche une case ouverte est un mur (le bit `0x0200`
   n'est pas un indicateur de visibilité, contrairement à une première hypothèse) ;
-- **halos** : la table de mélange n° 8 éclaircit le décor vers le blanc, comme dans le jeu.
+- **halos** : la table de mélange n° 8 éclaircit le décor vers le blanc, comme dans le jeu ;
+- **hauteur des sprites** : toute image s'inscrit dans une boîte de 128 lignes comptées depuis
+  le haut (aucun pixel sous la ligne 128 dans les 7708 images) ;
+- **portes** : axe et largeur lus dans les paramètres de l'objet placé ; la largeur égale
+  celle du passage dans 1057 cas, et les inscriptions se lisent dans les deux axes.
 
 ![Plan du niveau 38 reconstitué depuis LevelNN.Map](docs/screenshots/niveau38-plan.jpg)
 
@@ -112,7 +116,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Conteneur, palette, murs, sols, sprites, sons, plan, ennemis, départ du joueur
 - [x] Rendu jMonkeyEngine : sol et plafond du niveau, objets animés, translucidité, ennemis orientés
 - [ ] Assombrissement à la distance exact (table calculée au démarrage, approchée par un brouillard)
-- [ ] Portes et objets spéciaux (`0x0Dxx`), textures animées
+- [x] Portes et panneaux en position fermée
+- [ ] Ouverture des portes, ascenseurs, textures murales animées
 - [ ] Sons dans jME (`AudioData` créé en mémoire)
 - [ ] Animations des ennemis (8 directions), comportement
 - [ ] Collisions, armes, interface

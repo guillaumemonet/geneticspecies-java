@@ -60,6 +60,7 @@ final class LevelScene {
     private int invisibleObjects;
     private int missingObjects;
     private int enemies;
+    private int panels;
     private final Map<Integer, Material> spriteMaterials = new HashMap<>();
     private final Map<Integer, float[]> spriteSizes = new HashMap<>();
 
@@ -78,8 +79,8 @@ final class LevelScene {
 
     String stats() {
         return wallFaces + " faces de mur, " + objects + " objets visibles, " + invisibleObjects
-                + " invisibles (declencheurs), " + enemies + " ennemis"
-                + (missingObjects > 0 ? ", " + missingObjects + " objets speciaux non affiches" : "");
+                + " invisibles (declencheurs), " + panels + " portes et panneaux, " + enemies + " ennemis"
+                + (missingObjects > 0 ? ", " + missingObjects + " objets non affiches" : "");
     }
 
     /** Depart du joueur lu dans l'en-tete du niveau. */
@@ -246,8 +247,16 @@ final class LevelScene {
         ObjectFrames of = level.objects();
         for (LevelMap.Placement p : level.map().placements()) {
             int type = p.type();
+            if (p.isPanel()) {
+                if (addPanel(node, p)) {
+                    panels++;
+                } else {
+                    missingObjects++;
+                }
+                continue;
+            }
             if (type > 0xFF || !of.exists(type)) {
-                missingObjects++;   // objets speciaux 0x0Dxx : portes, interrupteurs... a decoder
+                missingObjects++;
                 continue;
             }
             if (!of.visible(type)) {
@@ -291,6 +300,43 @@ final class LevelScene {
             enemies++;
         }
         return node;
+    }
+
+    /**
+     * Porte ou panneau plat 0x0Dxx, dans son etat ferme (premiere image du type). Le plan
+     * passe par le milieu de la cellule ; la largeur est donnee par les parametres. A
+     * densite de texels constante, une porte plus etroite que l'image n'en montre que la
+     * partie gauche.
+     */
+    private boolean addPanel(Node node, LevelMap.Placement p) {
+        if (!p.panelAlongX() && !p.panelAlongZ()) {
+            return false;
+        }
+        Material m = spriteMaterial(p.type());
+        if (m == null) {
+            return false;
+        }
+        float[] wh = spriteSizes.get(p.type());
+        float w = p.panelWidth();
+        float uMax = Math.min(1f, w / wh[0]);
+        Vector3f a;
+        Vector3f b;
+        // meme sens de texture que les faces nord et est des murs : u croit vers -X et -Z
+        if (p.panelAlongX()) {
+            a = new Vector3f(p.column() + w, 0, p.row() + 0.5f);
+            b = new Vector3f(p.column(), 0, p.row() + 0.5f);
+        } else {
+            a = new Vector3f(p.column() + 0.5f, 0, p.row() + w);
+            b = new Vector3f(p.column() + 0.5f, 0, p.row());
+        }
+        MeshBuilder mb = new MeshBuilder();
+        Vector3f up = new Vector3f(0, wh[1], 0);
+        mb.quad(a, b, b.add(up), a.add(up), 0, 0, uMax, 0, uMax, 1, 0, 1);
+        Geometry g = new Geometry("porte" + Integer.toHexString(p.type()), mb.build());
+        g.setMaterial(m);
+        g.setQueueBucket(RenderQueue.Bucket.Transparent);
+        node.attachChild(g);
+        return true;
     }
 
     /** Sprite en billboard pose sur le sol ; null si l'image manque. */

@@ -9,9 +9,11 @@ package fov.gs.data;
  * <pre>
  *  0x000-0x0FF  objets, effets, explosions ; 46 octets de description precedent la
  *               premiere image ($5E784)
- *  0x900-0xCFF  ennemis, 64 images par type (8 directions x 8 poses ?) ; 108 octets de
- *               description precedent la premiere image ($5E9CA : (type - 1) * 64 + 0x900)
- *  0xD00-0xD7F  traitement particulier, non identifie
+ *  0x900-0xCFF  ennemis, 64 images par type : 8 directions (colonne 0 = de face, 2 =
+ *               profil tourne vers la droite, 4 = de dos) x 8 poses (rangees 0-4 marche,
+ *               5 touche, 6 tir, 7 mort) ; 108 octets de description avant la premiere image
+ *  0xD00-0xD7F  portes et panneaux plats (ascenseurs, portes, grilles, encadrements) avec
+ *               leurs images d'ouverture ; voir {@link LevelMap.Placement}
  *  0xD80-...    autre chose que des images
  * </pre>
  * Le sens gauche-droite des colonnes n'est pas encore confirme (aucune inscription dans
@@ -32,6 +34,8 @@ public final class ObjectFrames {
 
     /** Limite au-dela de laquelle les entrees ne sont plus des images. */
     public static final int FRAME_LIMIT = 0xD80;
+    /** Hauteur de la boite de toute image : celle d'un mur, du plafond (ligne 0) au sol. */
+    public static final int BOX = 128;
     public static final int MAX_WIDTH = 320;
 
     /** Image a palette et masque d'opacite. */
@@ -116,8 +120,10 @@ public final class ObjectFrames {
         Bytes.require(data, o + 5, 2 * width, what);
         int flags = Bytes.u8(data, o + 2) << 16 | Bytes.u8(data, o + 3) << 8 | Bytes.u8(data, o + 4);
 
-        // Premiere passe : hauteur
-        int height = 1;
+        // Toutes les images s'inscrivent dans une boite de BOX lignes comptees depuis le haut,
+        // la derniere ligne etant le sol (verifie : aucun pixel sous la ligne 128 dans les
+        // 7708 images des 19 niveaux). Un objet court est donc au plafond ou au sol selon y.
+        int height = BOX;
         for (int c = 0; c < width; c++) {
             int col = Bytes.u16(data, o + 5 + 2 * c);
             if (col == 0xFFFF) {
