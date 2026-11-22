@@ -393,6 +393,19 @@ class FormatsTest {
         AlphaTables.Blend core = l01.alpha().fit(8, 143, l01.palette());
         assertTrue(core.alpha() > 240 && (core.rgb() & 0xFF) > 240 && (core.rgb() >> 16) > 240, core.toString());
         assertTrue(l01.alpha().fit(8, 128, l01.palette()).alpha() < 40);
+        // explosion (image 0x0A, table 9, presque additive) : feu orange une fois prémultiplié
+        ObjectFrames.Frame boom = l01.objects().frame(0x0A);
+        int table = boom.flags() & 0xFF;
+        long[] sum = new long[3];
+        for (int i = 0; i < boom.opaque().length; i++) {
+            if (boom.opaque()[i]) {
+                int c = l01.alpha().fit(table, boom.image().pixels()[i] & 0xFF, l01.palette()).premultiplied();
+                sum[0] += c >> 16 & 0xFF;
+                sum[1] += c >> 8 & 0xFF;
+                sum[2] += c & 0xFF;
+            }
+        }
+        assertTrue(sum[0] > sum[1] && sum[1] > 2 * sum[2], "explosion orange : " + java.util.Arrays.toString(sum));
 
         assertTrue(doorSoundsFound >= doorSounds * 0.95, doorSoundsFound + " sons de porte trouves sur " + doorSounds);
 
