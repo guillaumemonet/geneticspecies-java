@@ -382,6 +382,24 @@ class FormatsTest {
 
         assertTrue(doorSoundsFound >= doorSounds * 0.95, doorSoundsFound + " sons de porte trouves sur " + doorSounds);
 
+        // murs animes et interrupteurs du niveau 01 : ventilateurs (textures 31 a 38),
+        // « DOOR SEAL » 0x17 -> 0x16 ; lisibles dans tous les fichiers Walls
+        WallTextures w01 = l01.walls();
+        assertEquals(List.of(new WallTextures.Animation(31, List.of(31, 32, 33, 34, 35, 36, 37, 38))),
+                w01.animations());
+        assertEquals(0x16, w01.switchTarget(0x17));
+        assertEquals(-1, w01.switchTarget(0x15));
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "Level[0-9][0-9].Walls")) {
+            for (Path p : ds) {
+                WallTextures wt = new WallTextures(GsFile.read(p));
+                for (WallTextures.Animation a : wt.animations()) {
+                    for (int t : a.frames()) {
+                        assertTrue(wt.exists(t), p + " : image " + t + " du mur anime " + a.texture());
+                    }
+                }
+            }
+        }
+
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());
         assertTrue(new WallTextures(walls).present().size() > 40);
