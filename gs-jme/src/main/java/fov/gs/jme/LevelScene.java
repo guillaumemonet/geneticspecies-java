@@ -61,9 +61,14 @@ final class LevelScene {
     private int missingObjects;
     private int enemies;
     private int panels;
+    private int animatedWalls;
+    /** Cadence des murs animes (non trouvee dans le jeu : une image tous les 4 ticks). */
+    static final float WALL_ANIM_FPS = TICKS_PER_SECOND / 4f;
     private final List<Door> doors = new ArrayList<>();
     /** Cases bloquees par les objets solides (bit 3 de l'octet +0x25 de leur fiche). */
     private final java.util.Set<Integer> solidCells = new java.util.HashSet<>();
+    /** Cases occupees par les ennemis (separees : ils bougeront). */
+    private final java.util.Set<Integer> enemyCells = new java.util.HashSet<>();
     /** Duree pendant laquelle une porte reste ouverte (non trouvee dans le jeu). */
     static final float DOOR_OPEN_SECONDS = 4f;
     private Sounds sounds;
@@ -86,7 +91,7 @@ final class LevelScene {
     }
 
     String stats() {
-        return wallFaces + " faces de mur, " + objects + " objets visibles, " + invisibleObjects
+        return wallFaces + " faces de mur (" + animatedWalls + " textures animees), " + objects + " objets visibles, " + invisibleObjects
                 + " invisibles (declencheurs), " + panels + " portes et panneaux, " + enemies + " ennemis"
                 + (missingObjects > 0 ? ", " + missingObjects + " objets non affiches" : "");
     }
@@ -152,13 +157,34 @@ final class LevelScene {
                 }
             }
         }
+        Map<Integer, List<Integer>> anims = new HashMap<>();
+        for (WallTextures.Animation a : wt.animations()) {
+            anims.put(a.texture(), a.frames());
+        }
         Node node = new Node("murs");
         for (Map.Entry<Integer, MeshBuilder> e : byTexture.entrySet()) {
             Geometry g = new Geometry("mur" + e.getKey(), e.getValue().build());
-            g.setMaterial(unshaded(Textures.opaque(wt.texture(e.getKey()), level.palette()), false));
+            g.setMaterial(wallMaterial(e.getKey()));
+            List<Integer> frames = anims.get(e.getKey());
+            if (frames != null) {
+                // murs animes (ventilateurs...) : une image par periode, cadence supposee
+                List<Material> mats = new ArrayList<>();
+                for (int t : frames) {
+                    mats.add(wallMaterial(t));
+                }
+                g.addControl(new FrameCycler(mats, 1f / WALL_ANIM_FPS));
+                animatedWalls++;
+            }
             node.attachChild(g);
         }
         return node;
+    }
+
+    private final Map<Integer, Material> wallMaterials = new HashMap<>();
+
+    private Material wallMaterial(int texture) {
+        return wallMaterials.computeIfAbsent(texture,
+                t -> unshaded(Textures.opaque(level.walls().texture(t), level.palette()), false));
     }
 
     /**
@@ -292,6 +318,12 @@ final class LevelScene {
                 dirs.add(spriteMaterial(e.type() + d));
             }
             g.addControl(new DirectionalSprite(dirs, direction(e.angle())));
+            // immobiles pour l'instant : ils bloquent leur case et ses voisines (hypothese,
+            // la fiche d'ennemi de 108 octets n'est pas encore decodee)
+            int key = e.row() * LevelMap.WIDTH + e.column();
+            for (int k : new int[]{key, key - 1, key + 1, key - LevelMap.WIDTH, key + LevelMap.WIDTH}) {
+                enemyCells.add(k);
+            }
             enemies++;
         }
         return node;
@@ -424,7 +456,7 @@ final class LevelScene {
             return false;
         }
         int key = z * LevelMap.WIDTH + x;
-        if (solidCells.contains(key)) {
+        if (solidCells.contains(key) || enemyCells.contains(key)) {
             return false;
         }
         for (Door d : doors) {
