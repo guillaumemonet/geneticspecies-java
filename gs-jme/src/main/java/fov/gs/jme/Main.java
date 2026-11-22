@@ -44,8 +44,9 @@ import org.lwjgl.opengl.GL11;
  *                         -90 = vers -X, 180 = vers -Z (camera jME sans rotation : +Z)
  * </pre>
  *
- * Dans le jeu, les niveaux se choisissent sur un ecran de la station (fichiers
- * StageNN.langue, un par dizaine de niveaux) ; cet ecran n'est pas encore reproduit.
+ * Les ascenseurs menent d'un niveau a l'autre (fichiers StageNN.langue, un par dizaine de
+ * niveaux) ; la destination 0xFE termine la partie par la sequence de fin (LevelFE.Objects).
+ * -Dgs.outro=secondes : jouer la sequence de fin des le depart, avancee de ce temps.
  */
 public final class Main extends SimpleApplication {
 
@@ -90,6 +91,7 @@ public final class Main extends SimpleApplication {
     private int liftChoice;
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
+    private OutroPlayer outro;
     private String gpu = "";
     private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
@@ -188,6 +190,12 @@ public final class Main extends SimpleApplication {
             if (!pressed) {
                 return;
             }
+            if (outro != null) {
+                if (!name.startsWith("Niveau")) {
+                    outro.skip();
+                }
+                return;
+            }
             switch (name) {
                 case "Ouvrir" -> use();
                 case "Partir" -> takeLift();
@@ -213,6 +221,14 @@ public final class Main extends SimpleApplication {
                 use();
             }
             takeLift();
+        }
+
+        String outroProp = System.getProperty("gs.outro");
+        if (outroProp != null) {
+            startOutro();
+            for (float left = Float.parseFloat(outroProp); left > 0 && outro != null; left -= 0.05f) {
+                outro.update(Math.min(0.05f, left));
+            }
         }
 
         // essai : enchainer N changements de niveau dans la meme fenetre
@@ -322,7 +338,7 @@ public final class Main extends SimpleApplication {
             liftChoice = (liftChoice + 1) % liftMenu.size();
         }
         StageFile.Destination d = liftMenu.get(liftChoice);
-        liftText.setText("Ascenseur " + lift + " -> " + (d.isStation() ? "station (pas encore reproduite)"
+        liftText.setText("Ascenseur " + lift + " -> " + (d.isEnd() ? "fin de la partie"
                 : "niveau " + d.levelName() + ", ascenseur " + d.arrival())
                 + "   [Espace : destination suivante, Entree : partir]");
     }
@@ -407,7 +423,8 @@ public final class Main extends SimpleApplication {
             return;
         }
         StageFile.Destination d = liftMenu.get(liftChoice);
-        if (d.isStation()) {
+        if (d.isEnd()) {
+            startOutro();
             return;
         }
         try {
@@ -415,6 +432,63 @@ public final class Main extends SimpleApplication {
             showLevel(Level.load(data, d.levelName()), d.arrival());
         } catch (IOException | RuntimeException e) {
             System.err.println("Niveau " + d.levelName() + " illisible : " + e.getMessage());
+        }
+    }
+
+    /**
+     * Fin de la partie : le jeu d'origine quitte et lance LevelFE.Map, qui joue
+     * LevelFE.Objects ; ici la sequence passe en plein ecran, puis une nouvelle partie
+     * reprend au premier niveau.
+     */
+    private void startOutro() {
+        java.nio.file.Path file = fov.gs.data.Outro.locate(data);
+        if (file == null) {
+            System.err.println("Sequence de fin absente (LevelFE.Objects)");
+            return;
+        }
+        fov.gs.data.Outro o;
+        try {
+            o = fov.gs.data.Outro.read(file);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Sequence de fin illisible : " + e.getMessage());
+            return;
+        }
+        closeLiftMenu();
+        rootNode.detachChild(sceneRoot);
+        if (fpp != null) {
+            viewPort.removeProcessor(fpp);
+            fpp = null;
+        }
+        // l'interface du niveau se cache ; la sequence s'affiche seule dans le noeud 2D
+        for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
+            child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+        guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+        setDisplayFps(false);
+        outro = new OutroPlayer(o, assetManager, cam.getWidth(), cam.getHeight(), this::endOutro);
+        guiNode.attachChild(outro.node());
+        System.out.println("Sequence de fin : " + o.pages().size() + " pages et le generique");
+    }
+
+    private void endOutro() {
+        if (outro == null) {
+            return;
+        }
+        guiNode.detachChild(outro.node());
+        setDisplayFps(shot == null);
+        outro = null;
+        for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
+            child.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+        }
+        if (shot != null) {
+            guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+        inventory.clear();
+        energy = 0;
+        try {
+            showLevel(Level.load(data, levels.get(0)));
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Nouvelle partie impossible : " + e.getMessage());
         }
     }
 
@@ -453,6 +527,11 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (outro != null) {
+            outro.update(tpf);
+            countShot();
+            return;
+        }
         if (walkSeconds > 0) {
             // essai automatique : avancer pendant gs.walk secondes (pas de temps borne pour
             // ne pas sauter une case au premier tour, gonfle par le chargement)
@@ -489,6 +568,11 @@ public final class Main extends SimpleApplication {
                 System.out.println("Plus proche : " + scene.nearestEnemy());
             }
         }
+        countShot();
+    }
+
+    /** Capture puis sortie apres gs.frames images quand gs.shot est donne. */
+    private void countShot() {
         if (shot == null) {
             return;
         }

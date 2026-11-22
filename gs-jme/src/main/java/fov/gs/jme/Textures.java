@@ -22,6 +22,25 @@ final class Textures {
         return build(img, null, pal, Texture.WrapMode.Repeat);
     }
 
+    /** Image plein ecran (sequence de fin) avec sa palette RGB, filtrage lineaire. */
+    static Texture2D picture(IndexedImage img, int[] rgb) {
+        int w = img.width();
+        int h = img.height();
+        ByteBuffer buf = BufferUtils.createByteBuffer(w * h * 4);
+        for (int y = h - 1; y >= 0; y--) {
+            for (int x = 0; x < w; x++) {
+                int c = rgb[img.index(x, y) % rgb.length];
+                buf.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 0xFF);
+            }
+        }
+        buf.flip();
+        Texture2D tex = new Texture2D(new Image(Image.Format.RGBA8, w, h, buf, ColorSpace.sRGB));
+        tex.setWrap(Texture.WrapMode.EdgeClamp);
+        tex.setMagFilter(Texture.MagFilter.Bilinear);
+        tex.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+        return tex;
+    }
+
     /** Sprite : pixels non couverts transparents. */
     static Texture2D sprite(ObjectFrames.Frame frame, Palette pal) {
         return build(frame.image(), frame.opaque(), pal, Texture.WrapMode.EdgeClamp);
