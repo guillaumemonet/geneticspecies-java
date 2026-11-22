@@ -38,6 +38,53 @@ public final class ObjectFrames {
     public record Frame(int number, IndexedImage image, boolean[] opaque, int flags) {
     }
 
+    /**
+     * Description d'un type d'objet (46 octets avant sa premiere image). Champs etablis en
+     * comparant les plages aux images :
+     * <pre>
+     *  +0x08 WORD  numero du type
+     *  +0x16 WORD  resistance (120, 200, 500... : points de vie ?)
+     *  +0x18 WORD  premiere image de destruction / ramassage   (0 = aucune)
+     *  +0x1A WORD  derniere image de destruction / ramassage
+     *  +0x1C WORD  premiere image de l'animation au repos      (0 et 0 = pas d'animation)
+     *  +0x1E WORD  derniere image de l'animation au repos
+     * </pre>
+     * Un type dont la propre image a une largeur nulle est invisible : declencheur ou
+     * emetteur (il n'a qu'une plage de destruction).
+     */
+    public record ObjectType(int number, int strength, int destroyFirst, int destroyLast, int idleFirst,
+            int idleLast) {
+
+        public boolean hasIdleAnimation() {
+            return idleLast > idleFirst;
+        }
+    }
+
+    public static final int OBJECT_DESCRIPTOR = 0x2E;
+    /** 64 images par ennemi : 8 directions (colonnes) x 8 poses ; rangee 7 = mort. */
+    public static final int ENEMY_FRAMES = 64;
+    public static final int DIRECTIONS = 8;
+
+    /** Descripteur d'un type d'objet (0x00-0xFF). */
+    public ObjectType objectType(int type) {
+        if (type < 0 || type > 0xFF || !exists(type)) {
+            throw new IllegalArgumentException(file.name() + " : type d'objet 0x" + Integer.toHexString(type));
+        }
+        int o = file.pointer(type) - OBJECT_DESCRIPTOR;
+        Bytes.require(data, o, OBJECT_DESCRIPTOR, file.name() + " descripteur 0x" + Integer.toHexString(type));
+        return new ObjectType(Bytes.u16(data, o + 0x08), Bytes.u16(data, o + 0x16), Bytes.u16(data, o + 0x18),
+                Bytes.u16(data, o + 0x1A), Bytes.u16(data, o + 0x1C), Bytes.u16(data, o + 0x1E));
+    }
+
+    /** Vrai si l'image existe et n'est pas vide (largeur non nulle). */
+    public boolean visible(int number) {
+        if (!exists(number)) {
+            return false;
+        }
+        int o = file.pointer(number);
+        return o + 2 <= data.length && Bytes.u16(data, o) != 0;
+    }
+
     private final GsFile file;
     private final byte[] data;
 

@@ -131,16 +131,18 @@ public final class Main {
                 FloorTextures floors = new FloorTextures(GsFile.read(floorsPath));
                 Path floorOut = levelOut.resolve("floors");
                 Files.createDirectories(floorOut);
-                List<IndexedImage> all = new ArrayList<>();
-                for (int e = 0; e < FloorTextures.ENTRIES; e++) {
-                    if (floors.exists(e)) {
-                        IndexedImage img = floors.texture(e);
-                        write(img, pal, floorOut.resolve(String.format(Locale.ROOT, "floor%d.png", e)));
-                        all.add(img);
-                    }
+                List<IndexedImage> fl = floors.floorFrames();
+                List<IndexedImage> ce = floors.ceilingFrames();
+                for (int i = 0; i < fl.size(); i++) {
+                    write(fl.get(i), pal, floorOut.resolve(String.format(Locale.ROOT, "sol%d.png", i)));
                 }
+                for (int i = 0; i < ce.size(); i++) {
+                    write(ce.get(i), pal, floorOut.resolve(String.format(Locale.ROOT, "plafond%d.png", i)));
+                }
+                List<IndexedImage> all = floors.allBlocks();
                 write(sheet(all, 4), pal, levelOut.resolve("floors-sheet.png"));
-                System.out.printf(Locale.ROOT, "%s : %d sols/plafonds%n", level, all.size());
+                System.out.printf(Locale.ROOT, "%s : sol %d image(s), plafond %d image(s), %d blocs%n", level,
+                        fl.size(), ce.size(), all.size());
             }
 
             Path objectsPath = dir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.OBJECTS) + ".Objects");
@@ -279,7 +281,7 @@ public final class Main {
             for (int x = 0; x < LevelMap.WIDTH; x++) {
                 int cell = map.wallCell(x, y);
                 int c;
-                if (LevelMap.isTexturedWall(cell)) {
+                if (map.isVisibleWall(x, y)) {
                     c = stripColor[LevelMap.wallStrip(cell)];
                     if (c == 0) {
                         c = 0xFF00FF; // bande absente : a signaler

@@ -6,6 +6,8 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.post.FilterPostProcessor;
+import com.jme3.post.filters.FogFilter;
 import com.jme3.system.AppSettings;
 import com.jme3.util.BufferUtils;
 import fov.gs.data.Level;
@@ -77,6 +79,14 @@ public final class Main extends SimpleApplication {
                 (System.nanoTime() - t0) / 1_000_000, scene.stats());
 
         viewPort.setBackgroundColor(ColorRGBA.Black);
+        if (!"off".equals(System.getProperty("gs.fog"))) {
+            // Approximation : le jeu assombrit a la distance avec une table de couleurs
+            // calculee au demarrage depuis la palette (tampon $573A2, decalage lu en +0x4A
+            // de l'en-tete du niveau) ; ce calcul n'est pas encore decode.
+            FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
+            fpp.addFilter(new FogFilter(ColorRGBA.Black, 1.0f, 45f));
+            viewPort.addProcessor(fpp);
+        }
         cam.setFrustumPerspective(70f, (float) cam.getWidth() / cam.getHeight(), 0.05f, 400f);
         String camProp = System.getProperty("gs.cam");
         cam.setLocation(camProp != null ? parseVec(camProp) : scene.startPosition());

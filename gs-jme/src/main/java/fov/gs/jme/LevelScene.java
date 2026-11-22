@@ -3,18 +3,24 @@ package fov.gs.jme;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
+import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.control.BillboardControl;
 import com.jme3.scene.shape.Quad;
 import com.jme3.texture.Texture2D;
 import com.jme3.util.BufferUtils;
 import fov.gs.data.FloorTextures;
 import fov.gs.data.GsFormatException;
+import fov.gs.data.IndexedImage;
 import fov.gs.data.Level;
 import fov.gs.data.LevelMap;
 import fov.gs.data.ObjectFrames;
@@ -27,27 +33,35 @@ import java.util.Map;
 /**
  * Construit la scene jME d'un niveau, directement depuis les donnees decodees.
  *
- * <p>Echelle : une cellule de la grille = 1 unite. Une bande de mur fait 32 colonnes de
- * texture pour une cellule ; la texture fait 128 pixels de haut, d'ou des murs de
- * {@link #WALL_HEIGHT} unites. X = colonne de la grille, Z = rangee, Y vers le haut.
- *
- * <p>Provisoire, faute d'avoir decode ces informations : sol = premiere entree de
- * Floors, plafond = la suivante ; pas d'eclairage ; sprites = image dont le numero est le
- * type de l'objet place.
+ * <p>Echelle : une cellule = 1 unite = 32 texels (une bande de mur fait 32 colonnes).
+ * Texels carres : une texture murale de 128 pixels de haut donne des murs de
+ * {@link #WALL_HEIGHT} unites, et les sprites ont la meme densite. X = colonne de la
+ * grille, Z = rangee, Y vers le haut.
  */
 final class LevelScene {
 
-    static final float WALL_HEIGHT = 4f;
-    /** Pixels de sprite par unite : meme densite que les murs (32 colonnes par cellule). */
-    static final float SPRITE_PIXELS_PER_UNIT = 32f;
-    /** Un sol de 256 pixels couvre 8 cellules, a la densite des murs. */
-    static final float FLOOR_CELLS_PER_TEXTURE = 8f;
+    static final float TEXELS_PER_UNIT = 32f;
+    static final float WALL_HEIGHT = WallTextures.SIZE / TEXELS_PER_UNIT;
+    /**
+     * Yeux a mi-hauteur : convention des moteurs a lancer de rayons a murs de hauteur
+     * unique (horizon au milieu de l'ecran). A confirmer dans le code du jeu.
+     */
+    static final float EYE_HEIGHT = WALL_HEIGHT / 2f;
+    static final float FLOOR_CELLS_PER_TEXTURE = FloorTextures.SIZE / TEXELS_PER_UNIT;
+    /** Le minuteur des animations de sol compte, par hypothese, en 1/50 s. */
+    static final float TICKS_PER_SECOND = 50f;
+    /** Cadence des animations d'objets au repos (non trouvee dans les donnees). */
+    static final float IDLE_FPS = 10f;
 
     private final Level level;
     private final AssetManager assets;
     private int wallFaces;
-    private int sprites;
-    private int unknownSprites;
+    private int objects;
+    private int invisibleObjects;
+    private int missingObjects;
+    private int enemies;
+    private final Map<Integer, Material> spriteMaterials = new HashMap<>();
+    private final Map<Integer, float[]> spriteSizes = new HashMap<>();
 
     LevelScene(Level level, AssetManager assets) {
         this.level = level;
@@ -63,12 +77,10 @@ final class LevelScene {
     }
 
     String stats() {
-        return wallFaces + " faces de mur, " + sprites + " objets, " + enemies + " ennemis ("
-                + unknownSprites + " objets sans image)";
+        return wallFaces + " faces de mur, " + objects + " objets visibles, " + invisibleObjects
+                + " invisibles (declencheurs), " + enemies + " ennemis"
+                + (missingObjects > 0 ? ", " + missingObjects + " objets speciaux non affiches" : "");
     }
-
-    /** Hauteur des yeux : un peu moins de la moitie d'un mur. */
-    static final float EYE_HEIGHT = WALL_HEIGHT * 0.45f;
 
     /** Depart du joueur lu dans l'en-tete du niveau. */
     Vector3f startPosition() {
@@ -76,17 +88,23 @@ final class LevelScene {
         return new Vector3f(s.x() / (float) LevelMap.CELL_UNITS, EYE_HEIGHT, s.z() / (float) LevelMap.CELL_UNITS);
     }
 
-    /**
-     * Cap jME (degres, 0 = +Z) d'un angle du jeu. Hypothese : angle 0 = +X, quart de tour
-     * (384) = +Z ; au niveau 01 le joueur part ainsi face au niveau.
-     */
-    static float yawDegrees(int angle) {
-        float theta = angle * 360f / LevelMap.FULL_TURN;
-        return 90f - theta;
-    }
-
     float startYaw() {
         return yawDegrees(level.map().playerStart().angle());
+    }
+
+    /**
+     * Cap jME (degres, 0 = +Z) d'un angle du jeu : 0 = +X, quart de tour (384) = +Z.
+     * Verifie : avec cette convention, le joueur a au moins 7 cellules libres devant lui
+     * au depart des 19 niveaux, contre 2 ou 3 pour les autres conventions.
+     */
+    static float yawDegrees(int angle) {
+        return 90f - angle * 360f / LevelMap.FULL_TURN;
+    }
+
+    /** Direction (x, z) d'un angle du jeu. */
+    static Vector3f direction(int angle) {
+        float t = angle * FastMath.TWO_PI / LevelMap.FULL_TURN;
+        return new Vector3f(FastMath.cos(t), 0, FastMath.sin(t));
     }
 
     // ---------------------------------------------------------------- murs
@@ -99,7 +117,7 @@ final class LevelScene {
         for (int z = 0; z < LevelMap.HEIGHT; z++) {
             for (int x = 0; x < LevelMap.WIDTH; x++) {
                 int cell = map.wallCell(x, z);
-                if (!LevelMap.isTexturedWall(cell)) {
+                if (!LevelMap.isSolid(cell)) {
                     continue;
                 }
                 int strip = LevelMap.wallStrip(cell);
@@ -120,8 +138,7 @@ final class LevelScene {
                     if (LevelMap.isSolid(map.wallCell(nx, nz))) {
                         continue;
                     }
-                    MeshBuilder mb = byTexture.computeIfAbsent(tex, t -> new MeshBuilder());
-                    addWallFace(mb, x, z, d, u0, u1);
+                    addWallFace(byTexture.computeIfAbsent(tex, t -> new MeshBuilder()), x, z, d, u0, u1);
                     wallFaces++;
                 }
             }
@@ -142,7 +159,7 @@ final class LevelScene {
      * soit le cote d'ou l'on regarde : les deux murs d'un couloir du niveau 01 (x = 118 et
      * x = 123) portent les bandes 84, 85, 86, 87 dans le meme sens. Pour que les
      * inscriptions se lisent des deux cotes, la texture est inversee sur les faces ouest et
-     * sud, comme dans les moteurs a lancer de rayons de l'epoque.
+     * sud (verifie : « DOOR SEAL » se lit sur une face nord et sur une face est).
      */
     private static void addWallFace(MeshBuilder mb, int x, int z, int[] d, float u0, float u1) {
         float h = WALL_HEIGHT;
@@ -177,24 +194,17 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- sol et plafond
 
+    /**
+     * Sol = bloc de l'entree 0 de Floors, plafond = bloc de l'entree 16, animes si
+     * l'en-tete du niveau donne une periode (seul le plafond du niveau 05 l'est).
+     */
     private Node floorAndCeiling() {
         LevelMap map = level.map();
         FloorTextures ft = level.floors();
-        List<Integer> present = new ArrayList<>();
-        for (int e = 0; e < FloorTextures.ENTRIES; e++) {
-            if (ft.exists(e)) {
-                present.add(e);
-            }
-        }
-        Node node = new Node("sol-plafond");
-        if (present.isEmpty()) {
-            return node;
-        }
-        int floorEntry = present.get(0);
-        int ceilEntry = present.size() > 1 ? present.get(1) : floorEntry;
         MeshBuilder floor = new MeshBuilder();
         MeshBuilder ceil = new MeshBuilder();
         float s = FLOOR_CELLS_PER_TEXTURE;
+        float h = WALL_HEIGHT;
         for (int z = 0; z < LevelMap.HEIGHT; z++) {
             for (int x = 0; x < LevelMap.WIDTH; x++) {
                 if (LevelMap.isSolid(map.wallCell(x, z))) {
@@ -206,82 +216,202 @@ final class LevelScene {
                 float v1 = (z + 1) / s;
                 floor.quad(new Vector3f(x, 0, z + 1), new Vector3f(x + 1, 0, z + 1), new Vector3f(x + 1, 0, z),
                         new Vector3f(x, 0, z), u0, v1, u1, v1, u1, v0, u0, v0);
-                float h = WALL_HEIGHT;
                 ceil.quad(new Vector3f(x, h, z), new Vector3f(x + 1, h, z), new Vector3f(x + 1, h, z + 1),
                         new Vector3f(x, h, z + 1), u0, v0, u1, v0, u1, v1, u0, v1);
             }
         }
-        Geometry gf = new Geometry("sol", floor.build());
-        gf.setMaterial(unshaded(Textures.opaque(ft.texture(floorEntry), level.palette()), false));
-        Geometry gc = new Geometry("plafond", ceil.build());
-        gc.setMaterial(unshaded(Textures.opaque(ft.texture(ceilEntry), level.palette()), false));
-        node.attachChild(gf);
-        node.attachChild(gc);
+        Node node = new Node("sol-plafond");
+        node.attachChild(animated("sol", floor.build(), ft.floorFrames(), map.floorAnimationPeriod()));
+        node.attachChild(animated("plafond", ceil.build(), ft.ceilingFrames(), map.ceilingAnimationPeriod()));
         return node;
+    }
+
+    private Geometry animated(String name, Mesh mesh, List<IndexedImage> frames, int periodTicks) {
+        Geometry g = new Geometry(name, mesh);
+        List<Material> mats = new ArrayList<>();
+        for (IndexedImage img : frames) {
+            mats.add(unshaded(Textures.opaque(img, level.palette()), false));
+        }
+        g.setMaterial(mats.get(0));
+        if (periodTicks > 0 && mats.size() > 1) {
+            g.addControl(new FrameCycler(mats, periodTicks / TICKS_PER_SECOND));
+        }
+        return g;
     }
 
     // ---------------------------------------------------------------- sprites
 
-    private final Map<Integer, Material> spriteMaterials = new HashMap<>();
-    private final Map<Integer, float[]> spriteSizes = new HashMap<>();
-    private int enemies;
-
     private Node sprites() {
         Node node = new Node("sprites");
+        ObjectFrames of = level.objects();
         for (LevelMap.Placement p : level.map().placements()) {
-            if (addSprite(node, p.type(), p.column(), p.row())) {
-                sprites++;
+            int type = p.type();
+            if (type > 0xFF || !of.exists(type)) {
+                missingObjects++;   // objets speciaux 0x0Dxx : portes, interrupteurs... a decoder
+                continue;
+            }
+            if (!of.visible(type)) {
+                invisibleObjects++;
+                continue;
+            }
+            ObjectFrames.ObjectType ot = of.objectType(type);
+            List<Integer> frames = new ArrayList<>();
+            if (ot.hasIdleAnimation()) {
+                for (int f = ot.idleFirst(); f <= ot.idleLast(); f++) {
+                    frames.add(f);
+                }
             } else {
-                unknownSprites++;
+                frames.add(type);
             }
+            Geometry g = billboard(node, frames.get(0), p.column() + 0.5f, p.row() + 0.5f);
+            if (g == null) {
+                missingObjects++;
+                continue;
+            }
+            if (frames.size() > 1) {
+                // une image vide (null) dans l'animation eteint l'objet : clignotement
+                List<Material> mats = new ArrayList<>();
+                for (int f : frames) {
+                    mats.add(spriteMaterial(f));
+                }
+                g.addControl(new FrameCycler(mats, 1f / IDLE_FPS));
+            }
+            objects++;
         }
-        // ennemis : premiere image de leur bloc de 64 (vue de face, au repos, a confirmer)
         for (LevelMap.Enemy e : level.map().enemies()) {
-            if (addSprite(node, e.type(), e.column(), e.row())) {
-                enemies++;
+            Geometry g = billboard(node, e.type(), e.column() + 0.5f, e.row() + 0.5f);
+            if (g == null) {
+                continue;
             }
+            List<Material> dirs = new ArrayList<>();
+            for (int d = 0; d < ObjectFrames.DIRECTIONS; d++) {
+                dirs.add(spriteMaterial(e.type() + d));
+            }
+            g.addControl(new DirectionalSprite(dirs, direction(e.angle())));
+            enemies++;
         }
         return node;
     }
 
-    int enemyCount() {
-        return enemies;
-    }
-
-    /** Sprite en billboard pose sur le sol au centre de la cellule ; faux si l'image manque. */
-    private boolean addSprite(Node node, int frame, int column, int row) {
-        Material m = spriteMaterials.computeIfAbsent(frame, this::spriteMaterial);
+    /** Sprite en billboard pose sur le sol ; null si l'image manque. */
+    private Geometry billboard(Node node, int frame, float x, float z) {
+        Material m = spriteMaterial(frame);
         if (m == null) {
-            return false;
+            return null;
         }
         float[] wh = spriteSizes.get(frame);
-        Geometry g = new Geometry("objet" + Integer.toHexString(frame), new Quad(wh[0], wh[1]));
+        Geometry g = new Geometry("sprite" + Integer.toHexString(frame), new Quad(wh[0], wh[1]));
         g.setMaterial(m);
         g.setQueueBucket(RenderQueue.Bucket.Transparent);
-        // Quad : origine en bas a gauche ; on le centre dans un noeud pivot
+        // Quad : origine en bas a gauche ; centre horizontalement dans un pivot
         g.setLocalTranslation(-wh[0] / 2, 0, 0);
         Node pivot = new Node();
         pivot.attachChild(g);
-        pivot.setLocalTranslation(column + 0.5f, 0, row + 0.5f);
+        pivot.setLocalTranslation(x, 0, z);
         BillboardControl bc = new BillboardControl();
         bc.setAlignment(BillboardControl.Alignment.AxialY);
         pivot.addControl(bc);
         node.attachChild(pivot);
-        return true;
+        return g;
     }
 
     private Material spriteMaterial(int frame) {
-        ObjectFrames objects = level.objects();
-        if (!objects.exists(frame)) {
-            return null;
+        return spriteMaterials.computeIfAbsent(frame, f -> {
+            ObjectFrames of = level.objects();
+            if (!of.visible(f)) {
+                return null;
+            }
+            try {
+                ObjectFrames.Frame fr = of.frame(f);
+                spriteSizes.put(f, new float[]{fr.image().width() / TEXELS_PER_UNIT,
+                    fr.image().height() / TEXELS_PER_UNIT});
+                int table = fr.flags() & 0xFF;
+                if (table == 0 || !level.alpha().exists(table)) {
+                    return unshaded(Textures.sprite(fr, level.palette()), true);
+                }
+                // Image melangee au decor par la table LevelNN.Alpha designee par son octet
+                // d'en-tete, reproduite par un melange alpha ajuste sur la table.
+                Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+                m.setTexture("ColorMap", Textures.blended(fr, level.palette(), level.alpha(), table));
+                m.setFloat("AlphaDiscardThreshold", 0.02f);
+                RenderState rs = m.getAdditionalRenderState();
+                rs.setBlendMode(RenderState.BlendMode.Alpha);
+                rs.setDepthWrite(false);
+                rs.setFaceCullMode(RenderState.FaceCullMode.Off);
+                return m;
+            } catch (GsFormatException e) {
+                return null;
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- controles
+
+    /** Fait defiler des materiaux a cadence fixe (animations de sol et d'objets). */
+    private static final class FrameCycler extends AbstractControl {
+        private final List<Material> frames;
+        private final float period;
+        private float t;
+
+        FrameCycler(List<Material> frames, float period) {
+            this.frames = frames;
+            this.period = period;
         }
-        try {
-            ObjectFrames.Frame f = objects.frame(frame);
-            spriteSizes.put(frame, new float[]{f.image().width() / SPRITE_PIXELS_PER_UNIT,
-                f.image().height() / SPRITE_PIXELS_PER_UNIT});
-            return unshaded(Textures.sprite(f, level.palette()), true);
-        } catch (GsFormatException e) {
-            return null;
+
+        @Override
+        protected void controlUpdate(float tpf) {
+            t += tpf;
+            int i = (int) (t / period) % frames.size();
+            Material m = frames.get(i);
+            if (m == null) {
+                spatial.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            } else {
+                spatial.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+                ((Geometry) spatial).setMaterial(m);
+            }
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+        }
+    }
+
+    /**
+     * Choisit parmi les 8 directions d'un ennemi selon l'angle de vue. Colonne 0 = de
+     * face, 2 = l'ennemi regarde vers la droite de l'ecran (profil arme pointee a droite),
+     * 4 = de dos, 6 = vers la gauche.
+     */
+    private static final class DirectionalSprite extends AbstractControl {
+        private final List<Material> dirs;
+        private final Vector3f facing;
+
+        DirectionalSprite(List<Material> dirs, Vector3f facing) {
+            this.dirs = dirs;
+            this.facing = facing;
+        }
+
+        @Override
+        protected void controlUpdate(float tpf) {
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            Camera cam = vp.getCamera();
+            Vector3f c = cam.getLocation().subtract(spatial.getWorldTranslation());
+            c.y = 0;
+            if (c.lengthSquared() < 1e-6f) {
+                return;
+            }
+            c.normalizeLocal();
+            // droite de l'observateur qui regarde l'ennemi : (-c) x haut = (c.z, 0, -c.x)
+            float side = facing.x * c.z - facing.z * c.x;
+            float front = facing.dot(c);
+            float phi = FastMath.atan2(side, front);
+            int col = Math.floorMod(Math.round(phi / FastMath.QUARTER_PI), ObjectFrames.DIRECTIONS);
+            Material m = dirs.get(col);
+            if (m != null) {
+                ((Geometry) spatial).setMaterial(m);
+            }
         }
     }
 
@@ -311,20 +441,14 @@ final class LevelScene {
                 pos.add(p.y);
                 pos.add(p.z);
             }
-            uv.add(ua);
-            uv.add(va);
-            uv.add(ub);
-            uv.add(vb);
-            uv.add(uc);
-            uv.add(vc);
-            uv.add(ud);
-            uv.add(vd);
-            idx.add(base);
-            idx.add(base + 1);
-            idx.add(base + 2);
-            idx.add(base);
-            idx.add(base + 2);
-            idx.add(base + 3);
+            float[] t = {ua, va, ub, vb, uc, vc, ud, vd};
+            for (float f : t) {
+                uv.add(f);
+            }
+            int[] tri = {base, base + 1, base + 2, base, base + 2, base + 3};
+            for (int i : tri) {
+                idx.add(i);
+            }
         }
 
         Mesh build() {
