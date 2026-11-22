@@ -251,7 +251,7 @@ class FormatsTest {
         assertFalse(ob.exists(0));
         ObjectFrames.Frame f = ob.frame(1);
         assertEquals(2, f.image().width());
-        assertEquals(6, f.image().height());
+        assertEquals(ObjectFrames.BOX, f.image().height()); // boite de la hauteur d'un mur
         assertEquals(9, f.flags());
         assertEquals(11, f.image().index(1, 0));
         assertEquals(12, f.image().index(1, 1));

@@ -65,6 +65,32 @@ public final class LevelMap {
      * 0x0Dxx : objet special, avec {@code params} (4 octets), sinon {@code params} = -1.
      */
     public record Placement(int row, int column, int type, int params) {
+
+        /**
+         * Objet 0x0Dxx pose a plat (porte, grille...). Parametres, verifies sur les 19
+         * niveaux en mesurant le passage libre autour de chaque porte :
+         * <pre>
+         *  octet 0 = 1 : panneau le long de Z (couloir oriente selon X), depuis la case du haut
+         *  octet 1 = 1 : panneau le long de X (couloir oriente selon Z), depuis la case de gauche
+         *  octet 3     : largeur en cases (4 le plus souvent ; la largeur du passage dans 1057 cas)
+         * </pre>
+         * Les deux premiers octets nuls (rare, surtout la grille 0xD1F) : sens non etabli.
+         */
+        public boolean isPanel() {
+            return (type >> 8) == 0x0D && params != -1;
+        }
+
+        public boolean panelAlongX() {
+            return isPanel() && (params >> 16 & 0xFF) == 1;
+        }
+
+        public boolean panelAlongZ() {
+            return isPanel() && (params >>> 24) == 1;
+        }
+
+        public int panelWidth() {
+            return params & 0xFF;
+        }
     }
 
     /** Ennemi au depart : premiere image dans Objects, cellule, angle (unites de {@link #FULL_TURN}). */
