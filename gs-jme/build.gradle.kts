@@ -11,7 +11,7 @@ dependencies {
     implementation("org.jmonkeyengine:jme3-core:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-desktop:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-lwjgl3:$jmeVersion")
-    implementation("org.jmonkeyengine:jme3-effects:$jmeVersion")
+    implementation("org.jmonkeyengine:jme3-effects:$jmeVersion") // FilterPostProcessor
 }
 
 application {

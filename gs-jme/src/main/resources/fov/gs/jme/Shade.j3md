@@ -1,0 +1,22 @@
+MaterialDef Shade {
+
+    MaterialParameters {
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        // niveau d'assombrissement (0 = intact, 1 = noir) en fonction de la distance
+        Texture2D ShadeTable
+        // distance (en cases) couverte par la table
+        Float MaxDistance
+        Vector2 FrustumNearFar
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 GLSL100 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 GLSL100 : fov/gs/jme/Shade.frag
+
+        WorldParameters {
+        }
+    }
+}

@@ -87,7 +87,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31), animations | complet |
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
-| `LevelNN.Alpha` | 13 tables de mélange 256 × 256 pour les images translucides | complet, rendu GPU ajusté sur les tables |
+| `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
 | `LevelNN.Explode`, `Winsiz*`, `Stage*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
 
 ### Vérifications
@@ -114,7 +114,9 @@ sont couvertes par les tests sur les 19 niveaux :
   d'ouverture et de fermeture, et un son absent de la banque n'est pas joué, comme dans le jeu ;
 - **collisions** : la case de départ est libre dans les 19 niveaux ; les portes fermées ne
   figurent pas dans la grille (passage central libre sous 854 portes), le moteur les ajoute ;
-  comme le jeu ($5E958), un objet solide bloque sa case et ses quatre voisines.
+  comme le jeu ($5E958), un objet solide bloque sa case et ses quatre voisines ;
+- **assombrissement** : la courbe distance → niveau est recalculée à l'identique de la boucle
+  68000 ($5E626) ; la table d'ombrage multiplie chaque couleur par (1 − L/255).
 
 ![Plan du niveau 38 reconstitué depuis LevelNN.Map](docs/screenshots/niveau38-plan.jpg)
 
@@ -124,7 +126,7 @@ sont couvertes par les tests sur les 19 niveaux :
 
 - [x] Conteneur, palette, murs, sols, sprites, sons, plan, ennemis, départ du joueur
 - [x] Rendu jMonkeyEngine : sol et plafond du niveau, objets animés, translucidité, ennemis orientés
-- [ ] Assombrissement à la distance exact (table calculée au démarrage, approchée par un brouillard)
+- [x] Assombrissement à la distance calculé comme le jeu (courbe de l'en-tête, table d'ombrage)
 - [x] Portes et panneaux en position fermée
 - [x] Ouverture des portes avec leur son, objets animés
 - [ ] Ascenseurs, textures murales animées
