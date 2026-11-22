@@ -146,6 +146,36 @@ public final class ObjectFrames {
         return data[o + number] & 0xFF;
     }
 
+    /** Taille de la fiche d'un ennemi, avant sa premiere image ($5EA0A : lea -$6C). */
+    public static final int ENEMY_DESCRIPTOR = 0x6C;
+
+    /**
+     * Fiche d'un ennemi (108 octets avant sa premiere image, entrees 0x900 + 64 k). Ses 46
+     * premiers octets ont la structure d'une fiche d'objet : numero en +0x08, resistance
+     * en +0x16 (soldat 245, robot 180, ouvrier 170), sequence de mort en +0x18 / +0x1A
+     * (images 56 a 63 du bloc). Les 62 octets suivants ne sont pas encore identifies ;
+     * {@code raw} les donne tels quels (WORD +0x40 : 20 / 30 / 40 pour le soldat, le robot
+     * et l'ouvrier a la hache, peut-etre les degats).
+     */
+    public record EnemyType(int number, int strength, int deathFirst, int deathLast, byte[] raw) {
+
+        /** WORD de la fiche a l'offset donne (pour les champs non encore nommes). */
+        public int word(int offset) {
+            return (raw[offset] & 0xFF) << 8 | (raw[offset + 1] & 0xFF);
+        }
+    }
+
+    public EnemyType enemyType(int base) {
+        if (base < 0x900 || base >= 0xD00 || (base - 0x900) % ENEMY_FRAMES != 0 || !exists(base)) {
+            throw new IllegalArgumentException(file.name() + " : ennemi 0x" + Integer.toHexString(base));
+        }
+        int o = file.pointer(base) - ENEMY_DESCRIPTOR;
+        Bytes.require(data, o, ENEMY_DESCRIPTOR, file.name() + " fiche d'ennemi 0x" + Integer.toHexString(base));
+        byte[] raw = java.util.Arrays.copyOfRange(data, o, o + ENEMY_DESCRIPTOR);
+        return new EnemyType(Bytes.u16(data, o + 0x08), Bytes.u16(data, o + 0x16), Bytes.u16(data, o + 0x18),
+                Bytes.u16(data, o + 0x1A), raw);
+    }
+
     /** Vrai si l'image existe et n'est pas vide (largeur non nulle). */
     public boolean visible(int number) {
         if (!exists(number)) {

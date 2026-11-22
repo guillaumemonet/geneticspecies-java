@@ -72,6 +72,11 @@ public final class Main extends SimpleApplication {
     private PlayerMovement movement;
     private BitmapText hud;
     private BitmapText liftText;
+    private BitmapText healthText;
+    /** Sante du joueur (provisoire : la fiche du corps controle n'est pas lue). */
+    private static final int PLAYER_HEALTH = 100;
+    private int health = PLAYER_HEALTH;
+    private float respawnT = -1;
     private StageFile stage;
     private List<StageFile.Destination> liftMenu;
     private int liftMenuLift = -1;
@@ -135,6 +140,10 @@ public final class Main extends SimpleApplication {
         liftText.setColor(ColorRGBA.Yellow);
         liftText.setLocalTranslation(8, 60, 0);
         guiNode.attachChild(liftText);
+        healthText = new BitmapText(guiFont);
+        healthText.setColor(ColorRGBA.Green);
+        healthText.setLocalTranslation(8, 30, 0);
+        guiNode.attachChild(healthText);
         if (shot != null) {
             // capture propre pour la documentation ; l'avertissement reste dans la console
             guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
@@ -249,6 +258,10 @@ public final class Main extends SimpleApplication {
         if (movement != null) {
             movement.setScene(scene);
         }
+        health = PLAYER_HEALTH;
+        respawnT = -1;
+        scene.setPlayerHit(this::playerHit);
+        updateHealth();
         try {
             stage = StageFile.forLevel(data, lvl.number());
         } catch (IOException | RuntimeException e) {
@@ -306,8 +319,30 @@ public final class Main extends SimpleApplication {
                 + "   [Espace : destination suivante, Entree : partir]");
     }
 
+    private void playerHit(int damage, String by) {
+        if (respawnT >= 0) {
+            return;
+        }
+        health = Math.max(0, health - damage);
+        System.out.printf(Locale.ROOT, "Touche par %s : -%d, sante %d%n", by, damage, health);
+        updateHealth();
+        if (health == 0) {
+            respawnT = 2f;
+            healthText.setText("Vous etes mort - le niveau va redemarrer");
+            healthText.setColor(ColorRGBA.Red);
+        }
+    }
+
+    private void updateHealth() {
+        healthText.setText("Sante : " + health);
+        healthText.setColor(health > 30 ? ColorRGBA.Green : ColorRGBA.Orange);
+    }
+
     /** Tir droit devant (les degats et le son de l'arme du joueur restent a decoder). */
     private void fire() {
+        if (respawnT >= 0) {
+            return;
+        }
         LevelScene.Shot s = scene.shoot(cam.getLocation(), cam.getDirection());
         System.out.printf(Locale.ROOT, "Tir : %s a %.1f cases%s%n", s.what(), s.distance(),
                 s.killed() ? ", detruit" : "");
@@ -389,6 +424,17 @@ public final class Main extends SimpleApplication {
                 System.out.printf(Locale.ROOT, "Position apres la marche : x=%.2f z=%.2f%n",
                         cam.getLocation().x, cam.getLocation().z);
             }
+        }
+        if (respawnT >= 0) {
+            respawnT -= tpf;
+            if (respawnT < 0) {
+                try {
+                    showLevel(Level.load(data, level.number()));
+                } catch (IOException e) {
+                    System.err.println("Redemarrage impossible : " + e.getMessage());
+                }
+            }
+            return;
         }
         movement.update(tpf);
         scene.update(cam.getLocation());

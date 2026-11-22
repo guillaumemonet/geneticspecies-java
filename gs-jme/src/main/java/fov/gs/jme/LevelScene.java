@@ -464,15 +464,13 @@ final class LevelScene {
             a.number = e.type();
             a.center = new Vector3f(e.column() + 0.5f, 0, e.row() + 0.5f);
             a.radius = spriteSizes.get(e.type())[0] / 2;
-            a.hp = ENEMY_HP;
+            ObjectFrames.EnemyType et = level.objects().enemyType(e.type());
+            a.hp = et.strength();
+            a.deathFirst = et.deathFirst();
+            int dmg = et.word(0x40);
+            a.damage = dmg > 0 && dmg < 200 ? dmg : 10;
             a.facing = direction(e.angle());
-            // immobiles pour l'instant : ils bloquent leur case et ses voisines (hypothese,
-            // la fiche d'ennemi de 108 octets n'est pas encore decodee)
-            int key = e.row() * LevelMap.WIDTH + e.column();
-            for (int k : new int[]{key, key - 1, key + 1, key - LevelMap.WIDTH, key + LevelMap.WIDTH}) {
-                addSolid(k);
-                a.cells.add(k);
-            }
+            a.pivot = g.getParent();
             g.addControl(new EnemyControl(a));
             targets.add(a);
             enemies++;
@@ -482,12 +480,19 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- combat
 
-    /**
-     * Points de vie provisoires d'un ennemi et degats d'un tir : la fiche d'ennemi de 108
-     * octets et les armes ne sont pas encore decodees.
-     */
-    static final int ENEMY_HP = 100;
+    /** Degats d'un tir du joueur (provisoire : les armes ne sont pas encore decodees). */
     static final int SHOT_DAMAGE = 34;
+    /*
+     * Comportement des ennemis, d'apres le manuel (patrouille, alerte au bruit, attaque a
+     * vue). Valeurs provisoires : les champs correspondants de la fiche ne sont pas
+     * identifies.
+     */
+    static final float HEARING = 20f;
+    static final float SIGHT = 24f;
+    static final float ENEMY_SPEED = 2.5f;
+    static final float ATTACK_RANGE = 12f;
+    static final float ATTACK_DELAY = 1.6f;
+    static final float WALK_FPS = 8f;
     /** Cadence des animations de destruction et de mort (non trouvee dans le jeu). */
     static final float DEATH_FPS = 10f;
 
@@ -514,6 +519,73 @@ final class LevelScene {
     static final class EnemyActor extends Target {
         Vector3f facing;
         float hitT;
+        int deathFirst;
+        int damage;
+        com.jme3.scene.Node pivot;
+        boolean alerted;
+        boolean moving;
+        float walkT;
+        float shootT;
+        float cooldown = ATTACK_DELAY * (float) Math.random();
+    }
+
+    /** Recoit les degats infliges au joueur. */
+    interface PlayerHit {
+        void hit(int damage, String by);
+    }
+
+    private PlayerHit playerHit;
+    private final Vector3f player = new Vector3f();
+
+    void setPlayerHit(PlayerHit h) {
+        this.playerHit = h;
+    }
+
+    /** Un tir du joueur alerte les ennemis a portee d'oreille (manuel : « noise »). */
+    private void noise(Vector3f where) {
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive() && e.center.distance(where) <= HEARING) {
+                e.alerted = true;
+            }
+        }
+    }
+
+    /** Ligne de vue entre deux points : ni mur ni porte fermee sur le segment. */
+    boolean lineOfSight(Vector3f a, Vector3f b) {
+        float dx = b.x - a.x;
+        float dz = b.z - a.z;
+        float len = FastMath.sqrt(dx * dx + dz * dz);
+        for (float s = 0.25f; s < len; s += 0.25f) {
+            int cx = (int) Math.floor(a.x + dx * s / len);
+            int cz = (int) Math.floor(a.z + dz * s / len);
+            if (cx < 0 || cz < 0 || cx >= LevelMap.WIDTH || cz >= LevelMap.HEIGHT
+                    || LevelMap.isSolid(level.map().wallCell(cx, cz)) || closedDoorAt(cz * LevelMap.WIDTH + cx)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Case ou peut aller le centre d'un ennemi : ni pleine ni sous une porte fermee. */
+    private boolean enemyCanStand(float x, float z) {
+        int cx = (int) Math.floor(x);
+        int cz = (int) Math.floor(z);
+        return cx >= 0 && cz >= 0 && cx < LevelMap.WIDTH && cz < LevelMap.HEIGHT
+                && !LevelMap.isSolid(level.map().wallCell(cx, cz)) && !closedDoorAt(cz * LevelMap.WIDTH + cx);
+    }
+
+    /** Un ennemi vivant occupe-t-il le point (x, z) a moins d'une case ? */
+    boolean enemyAt(float x, float z) {
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive()) {
+                float dx = e.center.x - x;
+                float dz = e.center.z - z;
+                if (dx * dx + dz * dz < 0.9f) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private final List<Target> targets = new ArrayList<>();
@@ -529,6 +601,7 @@ final class LevelScene {
      * d'evenements de la cible (Objects, entrees 0xDA2 et 0xDA5).
      */
     Shot shoot(Vector3f origin, Vector3f dir) {
+        noise(origin);
         Vector3f d = new Vector3f(dir.x, 0, dir.z);
         if (d.lengthSquared() < 1e-6f) {
             return new Shot("rien", 0, false);
@@ -672,8 +745,60 @@ final class LevelScene {
             if (a.hitT > 0) {
                 a.hitT -= tpf;
             }
+            if (a.shootT > 0) {
+                a.shootT -= tpf;
+            }
             if (!a.alive()) {
                 a.deadT += tpf;
+                return;
+            }
+            Vector3f to = player.subtract(a.center);
+            to.y = 0;
+            float dist = to.length();
+            if (dist < 1e-3f) {
+                return;
+            }
+            Vector3f dir = to.divide(dist);
+            boolean sees = dist <= SIGHT && lineOfSight(a.center, player)
+                    && (a.alerted || a.facing.dot(dir) > 0.2f);   // devant lui, ou deja alerte
+            if (sees) {
+                a.alerted = true;
+            }
+            a.moving = false;
+            if (!a.alerted) {
+                return;                                          // a son poste
+            }
+            a.facing = dir;
+            if (sees && dist <= ATTACK_RANGE) {
+                // attaque : immobile, face au joueur, tir a cadence fixe
+                a.cooldown -= tpf;
+                if (a.cooldown <= 0) {
+                    a.cooldown = ATTACK_DELAY;
+                    a.shootT = 0.3f;
+                    if (sounds != null) {
+                        sounds.play(level.objects().sound(ObjectFrames.SoundEvent.ACTION, a.number), a.center);
+                    }
+                    float chance = Math.max(0.2f, 1f - dist / 15f);
+                    if (playerHit != null && Math.random() < chance) {
+                        playerHit.hit(a.damage, "ennemi " + Integer.toHexString(a.number));
+                    }
+                }
+                return;
+            }
+            if (dist > 1.2f) {
+                // poursuite directe, en glissant le long des murs, sans traverser le joueur
+                float step = ENEMY_SPEED * tpf;
+                float nx = a.center.x + dir.x * step;
+                float nz = a.center.z + dir.z * step;
+                if (enemyCanStand(nx + Math.signum(dir.x) * 0.4f, a.center.z)) {
+                    a.center.x = nx;
+                }
+                if (enemyCanStand(a.center.x, nz + Math.signum(dir.z) * 0.4f)) {
+                    a.center.z = nz;
+                }
+                a.pivot.setLocalTranslation(a.center.x, 0, a.center.z);
+                a.moving = true;
+                a.walkT += tpf;
             }
         }
 
@@ -681,7 +806,7 @@ final class LevelScene {
         protected void controlRender(RenderManager rm, ViewPort vp) {
             int frame;
             if (!a.alive()) {
-                frame = a.number + 56 + Math.min(7, (int) (a.deadT * DEATH_FPS));
+                frame = a.deathFirst + Math.min(7, (int) (a.deadT * DEATH_FPS));
             } else {
                 Camera cam = vp.getCamera();
                 Vector3f c = cam.getLocation().subtract(spatial.getWorldTranslation());
@@ -695,7 +820,18 @@ final class LevelScene {
                 float front = a.facing.dot(c);
                 int col = Math.floorMod(Math.round(FastMath.atan2(side, front) / FastMath.QUARTER_PI),
                         ObjectFrames.DIRECTIONS);
-                frame = a.number + (a.hitT > 0 ? 40 : 0) + col;
+                // rangee : 5 touche, 6 tir, 0-4 marche (en boucle), 0 au repos
+                int row;
+                if (a.hitT > 0) {
+                    row = 5;
+                } else if (a.shootT > 0) {
+                    row = 6;
+                } else if (a.moving) {
+                    row = (int) (a.walkT * WALK_FPS) % 5;
+                } else {
+                    row = 0;
+                }
+                frame = a.number + row * ObjectFrames.DIRECTIONS + col;
             }
             setSpriteFrame((Geometry) spatial, frame);
         }
@@ -864,8 +1000,16 @@ final class LevelScene {
      * Fermeture automatique : une porte ouverte depuis {@link #DOOR_OPEN_SECONDS} se
      * referme si le joueur n'est pas dans sa zone (cases et voisines).
      */
-    void update(Vector3f player) {
-        int key = (int) Math.floor(player.z) * LevelMap.WIDTH + (int) Math.floor(player.x);
+    void update(Vector3f playerPos) {
+        player.set(playerPos.x, 0, playerPos.z);
+        int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
+        // manuel : « doors are not a problem to enemies » - un ennemi en chasse ouvre les
+        // portes qu'il touche
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive() && e.alerted && e.moving) {
+                openDoorsNear(e.center, 1.5f);
+            }
+        }
         for (Door d : doors) {
             if (d.openTime() >= DOOR_OPEN_SECONDS && !d.blocked.contains(key) && d.close() && sounds != null) {
                 sounds.play(d.closeSound, d.center);

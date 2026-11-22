@@ -362,6 +362,12 @@ class FormatsTest {
                     }
                 }
                 for (LevelMap.Enemy e : level.map().enemies()) {
+                    // fiche d'ennemi : son numero, une resistance, la mort en images 56-63
+                    ObjectFrames.EnemyType et = of.enemyType(e.type());
+                    assertEquals(e.type(), et.number(), p + " : fiche " + Integer.toHexString(e.type()));
+                    assertTrue(et.strength() > 0, p + " : resistance " + et);
+                    assertEquals(e.type() + 56, et.deathFirst(), p + " : mort " + Integer.toHexString(e.type()));
+                    assertEquals(e.type() + 63, et.deathLast(), p + " : mort " + Integer.toHexString(e.type()));
                     for (int d = 0; d < ObjectFrames.DIRECTIONS; d++) {
                         assertTrue(of.visible(e.type() + d), p + " : ennemi " + Integer.toHexString(e.type()));
                     }
