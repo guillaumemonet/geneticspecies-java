@@ -330,6 +330,11 @@ final class LevelScene {
         if (ot.triggered()) {
             Door door = new Door(frameMaterials(ot), a.add(b).multLocal(0.5f).addLocal(0, WALL_HEIGHT / 2, 0),
                     level.objects().sound(ObjectFrames.SoundEvent.OPEN, p.type()));
+            for (int i = 0; i < p.panelWidth(); i++) {
+                int cx = p.panelAlongX() ? p.column() + i : p.column();
+                int cz = p.panelAlongX() ? p.row() : p.row() + i;
+                door.cells.add(cz * LevelMap.WIDTH + cx);
+            }
             g.addControl(door);
             doors.add(door);
         } else {
@@ -375,6 +380,20 @@ final class LevelScene {
 
     int doorCount() {
         return doors.size();
+    }
+
+    /** Le centre du joueur peut-il etre dans la case (x, z) ? Grille et portes non ouvertes. */
+    boolean isWalkable(int x, int z) {
+        if (!level.map().isWalkable(x, z)) {
+            return false;
+        }
+        int key = z * LevelMap.WIDTH + x;
+        for (Door d : doors) {
+            if (!d.isPassable() && d.cells.contains(key)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Branche la lecture des sons (portes...). */
@@ -444,6 +463,8 @@ final class LevelScene {
         private final List<Material> frames;
         final Vector3f center;
         final int openSound;
+        /** Cases couvertes (z * 256 + x), infranchissables tant que la porte n'est pas ouverte. */
+        final java.util.Set<Integer> cells = new java.util.HashSet<>();
         private float t = -1;
 
         Door(List<Material> frames, Vector3f center, int openSound) {
@@ -461,8 +482,9 @@ final class LevelScene {
             return true;
         }
 
-        boolean isOpening() {
-            return t >= 0;
+        /** Franchissable une fois l'animation d'ouverture terminee. */
+        boolean isPassable() {
+            return t >= frames.size() / DOOR_FPS;
         }
 
         @Override

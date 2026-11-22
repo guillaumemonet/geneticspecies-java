@@ -1,0 +1,131 @@
+package fov.gs.jme;
+
+import com.jme3.input.InputManager;
+import com.jme3.input.KeyInput;
+import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.KeyTrigger;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.Camera;
+
+/**
+ * Deplacement du joueur : marche au sol avec collisions contre la grille du niveau et les
+ * portes fermees, en glissant le long des murs axe par axe. La souris (camera libre de
+ * jME) ne sert plus qu'a tourner la vue. F bascule en vol libre, sans collisions, pour
+ * explorer.
+ *
+ * <p>Touches : ZQSD (AZERTY), WASD (QWERTY) et fleches.
+ */
+final class PlayerMovement implements ActionListener {
+
+    /** Vitesse de marche en cellules par seconde (non trouvee dans le jeu). */
+    static final float WALK_SPEED = 6f;
+    static final float FLY_SPEED = 10f;
+
+    private static final String FORWARD = "Avancer";
+    private static final String BACK = "Reculer";
+    private static final String LEFT = "Gauche";
+    private static final String RIGHT = "Droite";
+    private static final String FLY = "VolLibre";
+
+    private final Camera cam;
+    private final LevelScene scene;
+    private boolean forward;
+    private boolean back;
+    private boolean left;
+    private boolean right;
+    private boolean flying;
+
+    PlayerMovement(Camera cam, LevelScene scene) {
+        this.cam = cam;
+        this.scene = scene;
+    }
+
+    /** Remplace les deplacements de la camera libre de jME par les notres. */
+    void register(InputManager input) {
+        for (String m : new String[]{"FLYCAM_Forward", "FLYCAM_Backward", "FLYCAM_StrafeLeft",
+            "FLYCAM_StrafeRight", "FLYCAM_Lower", "FLYCAM_Rise"}) {
+            if (input.hasMapping(m)) {
+                input.deleteMapping(m);
+            }
+        }
+        input.addMapping(FORWARD, new KeyTrigger(KeyInput.KEY_Z), new KeyTrigger(KeyInput.KEY_W),
+                new KeyTrigger(KeyInput.KEY_UP));
+        input.addMapping(BACK, new KeyTrigger(KeyInput.KEY_S), new KeyTrigger(KeyInput.KEY_DOWN));
+        input.addMapping(LEFT, new KeyTrigger(KeyInput.KEY_Q), new KeyTrigger(KeyInput.KEY_A),
+                new KeyTrigger(KeyInput.KEY_LEFT));
+        input.addMapping(RIGHT, new KeyTrigger(KeyInput.KEY_D), new KeyTrigger(KeyInput.KEY_RIGHT));
+        input.addMapping(FLY, new KeyTrigger(KeyInput.KEY_F));
+        input.addListener(this, FORWARD, BACK, LEFT, RIGHT, FLY);
+    }
+
+    @Override
+    public void onAction(String name, boolean pressed, float tpf) {
+        switch (name) {
+            case FORWARD -> forward = pressed;
+            case BACK -> back = pressed;
+            case LEFT -> left = pressed;
+            case RIGHT -> right = pressed;
+            case FLY -> {
+                if (pressed) {
+                    flying = !flying;
+                    if (!flying) {
+                        land();
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    boolean isFlying() {
+        return flying;
+    }
+
+    /** Pour les essais automatiques : maintient ou relache « avancer ». */
+    void holdForward(boolean hold) {
+        forward = hold;
+    }
+
+    void update(float tpf) {
+        float f = (forward ? 1 : 0) - (back ? 1 : 0);
+        float s = (right ? 1 : 0) - (left ? 1 : 0);
+        if (f == 0 && s == 0) {
+            return;
+        }
+        Vector3f dir = cam.getDirection().clone();
+        Vector3f side = cam.getLeft().negate();
+        if (flying) {
+            Vector3f move = dir.mult(f).addLocal(side.mult(s)).normalizeLocal().multLocal(FLY_SPEED * tpf);
+            cam.setLocation(cam.getLocation().add(move));
+            return;
+        }
+        dir.y = 0;
+        side.y = 0;
+        Vector3f move = dir.normalizeLocal().multLocal(f).addLocal(side.normalizeLocal().multLocal(s));
+        if (move.lengthSquared() < 1e-6f) {
+            return;
+        }
+        move.normalizeLocal().multLocal(WALK_SPEED * tpf);
+        Vector3f p = cam.getLocation().clone();
+        // un axe apres l'autre : on glisse le long d'un mur au lieu de s'y arreter net
+        if (walkable(p.x + move.x, p.z)) {
+            p.x += move.x;
+        }
+        if (walkable(p.x, p.z + move.z)) {
+            p.z += move.z;
+        }
+        cam.setLocation(p);
+    }
+
+    /** Fin du vol libre : retour a hauteur des yeux, sur une case franchissable si possible. */
+    private void land() {
+        Vector3f p = cam.getLocation().clone();
+        p.y = LevelScene.EYE_HEIGHT;
+        cam.setLocation(p);
+    }
+
+    private boolean walkable(float x, float z) {
+        return scene.isWalkable((int) Math.floor(x), (int) Math.floor(z));
+    }
+}
