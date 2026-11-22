@@ -42,6 +42,8 @@ public final class Main {
     public static void main(String[] args) throws IOException {
         if (args.length >= 2 && args[0].equals("probe")) {
             probe(Path.of(args[1]));
+        } else if (args.length >= 3 && args[0].equals("music")) {
+            music(Path.of(args[1]), Path.of(args[2]));
         } else if (args.length >= 3 && args[0].equals("extract")) {
             extract(Path.of(args[1]), Path.of(args[2]));
         } else {
@@ -305,6 +307,40 @@ public final class Main {
         if (!ImageIO.write(bi, "png", levelOut.resolve("plan.png").toFile())) {
             throw new IOException("Pas d'encodeur PNG");
         }
+    }
+
+    /**
+     * Musique de la sequence de fin (module TP3 a la fin de LevelFE.Objects) rendue en WAV
+     * 44,1 kHz stereo, une fois la chanson, pour l'ecouter.
+     */
+    private static void music(Path dir, Path wav) throws IOException {
+        Path fe = fov.gs.data.Outro.locate(dir);
+        if (fe == null) {
+            throw new IOException("LevelFE.Objects introuvable dans " + dir);
+        }
+        fov.gs.data.Tp3Module m = fov.gs.data.Tp3Module.parse(fov.gs.data.Outro.read(fe).music());
+        int rate = 44100;
+        fov.gs.data.Tp3Player player = new fov.gs.data.Tp3Player(m, rate);
+        java.io.ByteArrayOutputStream acc = new java.io.ByteArrayOutputStream();
+        short[] buf = new short[2 * rate];
+        java.util.List<short[]> parts = new ArrayList<>();
+        int seconds = 0;
+        while (!player.looped() && seconds < 900) {
+            player.render(buf, rate);
+            parts.add(buf.clone());
+            seconds++;
+        }
+        short[] all = new short[parts.size() * buf.length];
+        for (int i = 0; i < parts.size(); i++) {
+            System.arraycopy(parts.get(i), 0, all, i * buf.length, buf.length);
+        }
+        acc.close();
+        if (wav.getParent() != null) {
+            Files.createDirectories(wav.getParent());
+        }
+        Wav.write16Stereo(wav, all, rate);
+        System.out.printf(Locale.ROOT, "\"%s\" : %d instruments, %d positions, %d s -> %s%n", m.title(),
+                m.instruments().size(), m.length(), seconds, wav);
     }
 
     /** Images d'un fichier de sprites (Objects ou Explode) : une PNG par image et une planche. */

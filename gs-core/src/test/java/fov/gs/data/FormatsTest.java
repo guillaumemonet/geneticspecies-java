@@ -497,6 +497,33 @@ class FormatsTest {
         }
         assertTrue(lit > outro.credits().pixels().length / 2, "generique : " + lit + " pixels non nuls");
         assertTrue(new String(outro.music(), 0, 8, java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("CPLX"));
+        Tp3Module song = Tp3Module.parse(outro.music());
+        assertEquals("gs-game over", song.title());
+        assertEquals(25, song.instruments().size());
+        int[] commands = new int[16];
+        for (int pos = 0; pos < song.length(); pos++) {
+            for (Tp3Module.Cell[] line : song.pattern(pos)) {
+                for (Tp3Module.Cell c : line) {
+                    assertTrue(c.note() >= 0 && c.note() <= 36, "note " + c);
+                    assertTrue(c.instrument() <= song.instruments().size(), "instrument " + c);
+                    commands[c.command()]++;
+                }
+            }
+        }
+        System.out.println("Commandes TP3 de la musique de fin : " + java.util.Arrays.toString(commands));
+        Tp3Player player = new Tp3Player(song, 22050);
+        short[] pcm = new short[2 * 22050];
+        int seconds = 0;
+        long energy = 0;
+        while (!player.looped() && seconds < 600) {
+            player.render(pcm, 22050);
+            for (short v : pcm) {
+                energy += Math.abs(v);
+            }
+            seconds++;
+        }
+        assertTrue(seconds > 150 && seconds < 400, seconds + " s");
+        assertTrue(energy / ((long) seconds * pcm.length) > 1000, "musique audible");
 
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());

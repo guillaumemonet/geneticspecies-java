@@ -22,7 +22,8 @@ import java.util.List;
  * que larges) et le generique en haute resolution entrelacee (fenetre de 640x512 lignes) :
  * les deux occupent donc le meme cadre de rapport 640:512 a l'ecran.
  *
- * <p>La musique (module The Player 6.1) n'est pas jouee.
+ * <p>La musique (module Tracker Packer 3 en fin de fichier) est jouee en continu par
+ * {@link fov.gs.data.Tp3Player}, rendue a la volee dans un flux audio jME.
  */
 final class OutroPlayer {
 
@@ -45,6 +46,8 @@ final class OutroPlayer {
     private final Runnable done;
     private int step = -1;
     private float t;
+    private com.jme3.audio.AudioNode music;
+    private static final int MUSIC_RATE = 44100;
 
     OutroPlayer(Outro outro, AssetManager assets, int screenW, int screenH, Runnable done) {
         this.done = done;
@@ -72,7 +75,72 @@ final class OutroPlayer {
         material.setColor("Color", ColorRGBA.Black);
         screen.setMaterial(material);
         node.attachChild(screen);
+        startMusic(outro);
         next();
+    }
+
+    /** Musique du module TP3, rendue par morceaux a la demande d'OpenAL. */
+    private void startMusic(Outro outro) {
+        try {
+            fov.gs.data.Tp3Module module = fov.gs.data.Tp3Module.parse(outro.music());
+            fov.gs.data.Tp3Player player = new fov.gs.data.Tp3Player(module, MUSIC_RATE);
+            java.io.InputStream pcm = new java.io.InputStream() {
+                private final short[] frames = new short[2 * 1024];
+                private final byte[] bytes = new byte[frames.length * 2];
+                private int at = bytes.length;
+
+                @Override
+                public int read() {
+                    if (at >= bytes.length) {
+                        fill();
+                    }
+                    return bytes[at++] & 0xFF;
+                }
+
+                @Override
+                public int read(byte[] b, int off, int len) {
+                    int n = 0;
+                    while (n < len) {
+                        if (at >= bytes.length) {
+                            fill();
+                        }
+                        int k = Math.min(len - n, bytes.length - at);
+                        System.arraycopy(bytes, at, b, off + n, k);
+                        at += k;
+                        n += k;
+                    }
+                    return n;
+                }
+
+                private void fill() {
+                    player.render(frames, frames.length / 2);
+                    for (int i = 0; i < frames.length; i++) {
+                        bytes[2 * i] = (byte) frames[i];            // OpenAL : petit-boutiste
+                        bytes[2 * i + 1] = (byte) (frames[i] >> 8);
+                    }
+                    at = 0;
+                }
+            };
+            com.jme3.audio.AudioStream stream = new com.jme3.audio.AudioStream();
+            stream.setupFormat(2, 16, MUSIC_RATE);
+            stream.updateData(pcm, -1);
+            music = new com.jme3.audio.AudioNode(stream, new com.jme3.audio.AudioKey("LevelFE.Objects#musique", true));
+            music.setPositional(false);
+            music.setVolume(0.8f);
+            node.attachChild(music);
+            music.play();
+            System.out.println("Musique de fin : \"" + module.title() + "\", " + module.length() + " positions");
+        } catch (RuntimeException e) {
+            System.err.println("Musique de fin illisible : " + e.getMessage());
+        }
+    }
+
+    /** Arrete la musique (fin de la sequence). */
+    void stop() {
+        if (music != null) {
+            music.stop();
+            music = null;
+        }
     }
 
     private static float seconds(int ticks) {
@@ -92,6 +160,7 @@ final class OutroPlayer {
         step++;
         t = 0;
         if (step >= steps.size()) {
+            stop();
             done.run();
             return;
         }
