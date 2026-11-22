@@ -206,6 +206,49 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x60);
     }
 
+    /** Nombre d'entrees de la table d'assombrissement ($5E650 : DBRA #$56FF). */
+    public static final int SHADE_STEPS = 0x5700;
+
+    /**
+     * Niveau d'assombrissement (0 = intact, 255 = noir) pour chaque distance, en unites
+     * de position ({@link #CELL_UNITS} par case), calcule comme le jeu au chargement
+     * ($5E626) a partir de trois valeurs de l'en-tete du niveau : LONG +0x18 (pente),
+     * LONG +0x1C (courbure), WORD +0x20 (niveau de depart). Le niveau L designe la rangee L
+     * de la table LevelNN.Alpha d'entree {@link #shadeTable()}, qui multiplie chaque
+     * couleur par (1 - L/255).
+     */
+    public int[] shadeLevels() {
+        int h = pointer(HEADER);
+        int d0 = Bytes.s32(data, h + 0x18);
+        int d1 = Bytes.s32(data, h + 0x1C);
+        int d2 = (short) Bytes.u16(data, h + 0x20);        // ext.l
+        if (d0 < 0) {
+            d2 = (d2 & 0xFFFFFF00) | (~d2 & 0xFF);          // not.b
+        }
+        d2 = (d2 << 16) | (d2 >>> 16);                      // swap
+        int d4 = 0;
+        int[] out = new int[SHADE_STEPS];
+        for (int i = 0; i < SHADE_STEPS; i++) {
+            int d5 = d0 + (short) (d4 >>> 16);              // move.l d0,d5 ; ext du mot haut de d4
+            d2 += d5;
+            d4 += d1;
+            int d6 = (short) (d2 >>> 16);                   // swap d6 ; mot signe
+            if (d6 > 0xFF) {
+                d6 = 0xFF;
+            }
+            if (d6 < 0) {
+                d6 = 0;
+            }
+            out[i] = d6 & 0xFF;
+        }
+        return out;
+    }
+
+    /** Entree de LevelNN.Alpha qui sert de table d'assombrissement (WORD +0x36). */
+    public int shadeTable() {
+        return Bytes.u16(data, pointer(HEADER) + 0x36);
+    }
+
     public Start playerStart() {
         int o = pointer(HEADER);
         return new Start(Bytes.u16(data, o + 2), Bytes.u16(data, o + 4), Bytes.u16(data, o));

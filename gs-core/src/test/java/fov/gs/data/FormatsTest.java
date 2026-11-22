@@ -364,6 +364,14 @@ class FormatsTest {
         // Halo des lampes du niveau 01 (image 0x35, table 8) : le coeur (index 143) eclaire
         // vers le blanc opaque, le bord (index 128) est presque transparent
         Level l01 = Level.load(dir, "01");
+        // assombrissement du niveau 01 : d0 = 12000, d1 = 0, d2 = 0 -> L(i) = (i + 1) * 12000 >> 16
+        int[] shade = l01.map().shadeLevels();
+        assertEquals(0, shade[0]);
+        assertEquals((1001 * 12000) >> 16, shade[1000]);
+        assertEquals(255, shade[LevelMap.SHADE_STEPS - 1]);
+        assertEquals(4, l01.map().shadeTable());
+        // la table d'ombrage multiplie chaque couleur par (1 - L/255) : le blanc (index 47) devient 255 - L
+        assertEquals(0x7C7C7C, l01.palette().rgb(l01.alpha().apply(4, 128, 47)));
         assertEquals(237, l01.objects().sound(ObjectFrames.SoundEvent.OPEN, 0xD12));
         assertEquals(245, l01.objects().sound(ObjectFrames.SoundEvent.CLOSE, 0xD12));
         assertEquals(0, l01.objects().sound(ObjectFrames.SoundEvent.OPEN, 0x10));
