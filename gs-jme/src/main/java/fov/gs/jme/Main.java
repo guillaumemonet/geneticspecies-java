@@ -92,6 +92,25 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    // scripts des niveaux (fichiers StageNN) : variables globales du jeu, gardees d'un niveau a l'autre
+    private final int[] scriptVars = new int[fov.gs.data.LevelScript.VARIABLES];
+    private final long[] scriptLong = new long[1];
+    private fov.gs.data.LevelScript levelScript;
+    private fov.gs.data.LevelScript stageScript;
+    private boolean levelEntered;
+    /** Entree tenue : « continuer » des messages des scripts. */
+    private boolean enterHeld;
+    private int itemEvent;
+    private float scriptTicks;
+    private java.util.Set<Integer> touchedLocked = java.util.Set.of();
+    private boolean switchUsed;
+    private BitmapText messageText;
+    private float messageT;
+    private final java.util.Set<Integer> reportedActions = new java.util.HashSet<>();
+    /** Corps incarne : numero 1 = ennemi 0x900 (en-tete du niveau +0x48). */
+    private int body;
+    /** Objets que le corps peut utiliser : bit n = objet d'inventaire n (fiche +0x32). */
+    private long bodyItems = 0xFFFFFFFFL;
     private HandWeaponView weaponView;
     /** Arme du corps incarne (objet d'inventaire 0-31), -1 = a lire dans le niveau. */
     private int bodyWeapon = -1;
@@ -154,6 +173,10 @@ public final class Main extends SimpleApplication {
         liftText.setColor(ColorRGBA.Yellow);
         liftText.setLocalTranslation(8, 60, 0);
         guiNode.attachChild(liftText);
+        messageText = new BitmapText(guiFont);
+        messageText.setColor(new ColorRGBA(1f, 0.85f, 0.4f, 1f));
+        messageText.setLocalTranslation(cam.getWidth() * 0.2f, cam.getHeight() - 60, 0);
+        guiNode.attachChild(messageText);
         healthText = new BitmapText(guiFont);
         healthText.setColor(ColorRGBA.Green);
         healthText.setLocalTranslation(8, 30, 0);
@@ -227,6 +250,7 @@ public final class Main extends SimpleApplication {
                 }
             }
         }, "Ouvrir", "Partir", "NiveauSuivant", "NiveauPrecedent");
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> enterHeld = pressed, "Partir");
         // essai : tirer N fois droit devant
         for (int i = 0; i < Integer.getInteger("gs.fire", 0); i++) {
             fire();
@@ -312,6 +336,13 @@ public final class Main extends SimpleApplication {
         scene.setPickupHandler(this::take);
         if (bodyWeapon < 0) {
             bodyWeapon = startWeapon(lvl);
+            body = (lvl.map().playerBody() - 0x900) / 0x40 + 1;
+            try {
+                fov.gs.data.ObjectFrames.EnemyType et = lvl.objects().enemyType(lvl.map().playerBody());
+                bodyItems = (long) et.word(0x32) << 16 | et.word(0x34);
+            } catch (RuntimeException e) {
+                bodyItems = 0xFFFFFFFFL;
+            }
         }
         equip();
         updateHealth();
@@ -322,6 +353,7 @@ public final class Main extends SimpleApplication {
             System.err.println("Fichier d'etape illisible : " + e.getMessage());
         }
         closeLiftMenu();
+        loadScripts(lvl);
         hud.setText("Genetic Species - niveau " + lvl.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / "
                 + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter\n" + gpu);
     }
@@ -416,10 +448,21 @@ public final class Main extends SimpleApplication {
             }
             case fov.gs.data.ObjectFrames.ObjectType.ENERGY -> energy += t.strength();
             default -> {
+                int item = t.number() - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT;
+                if (item >= 0 && item < 32 && (bodyItems >> item & 1) == 0) {
+                    // le corps ne peut pas s'en servir ($53A0A) : le script le saura (-(n+1))
+                    if (itemEvent == 0) {
+                        itemEvent = -(item + 1);
+                    }
+                    return false;
+                }
                 if (inventory.size() >= INVENTORY_SLOTS) {
                     return false;
                 }
                 inventory.add(t.number());
+                if (item >= 0 && item < 32) {
+                    itemEvent = item + 1;
+                }
             }
         }
         System.out.printf(Locale.ROOT, "Ramasse : objet %02X (classe %02X, quantite %d)%n", t.number(),
@@ -522,11 +565,225 @@ public final class Main extends SimpleApplication {
         inventory.clear();
         energy = 0;
         bodyWeapon = -1;
+        java.util.Arrays.fill(scriptVars, 0);
+        scriptLong[0] = 0;
         selected = 0;
         try {
             showLevel(Level.load(data, levels.get(0)));
         } catch (IOException | RuntimeException e) {
             System.err.println("Nouvelle partie impossible : " + e.getMessage());
+        }
+    }
+
+    /** Scripts du niveau et de l'etape (fichier StageNN), relus a chaque entree dans le niveau. */
+    private void loadScripts(Level lvl) {
+        levelScript = null;
+        stageScript = null;
+        if (stage == null) {
+            return;
+        }
+        int bcd = Integer.parseInt(lvl.number(), 16);
+        byte[] l = stage.levelScript(bcd);
+        byte[] g = stage.stageScript();
+        levelScript = l == null ? null : new fov.gs.data.LevelScript(l, scriptVars, scriptLong);
+        stageScript = g == null ? null : new fov.gs.data.LevelScript(g, scriptVars, scriptLong);
+        levelEntered = true;
+        messageText.setText("");
+        reportedActions.clear();
+    }
+
+    /** Une image de script, comme le jeu ($4F6FE) : script du niveau, puis celui de l'etape. */
+    private void runScripts(float tpf) {
+        touchedLocked = scene.takeTouchedLockedDoors();
+        switchUsed = scene.takeSwitchUsed();
+        scriptTicks += tpf * 50f;
+        ScriptWorld w = new ScriptWorld((int) scriptTicks);
+        scriptTicks -= (int) scriptTicks;
+        if (levelScript != null) {
+            levelScript.run(w);
+        }
+        if (stageScript != null) {
+            stageScript.run(w);
+        }
+        if (levelEntered) {
+            System.out.println("Scripts : " + scene.lockedDoorCount() + " portes verrouillees a l'entree");
+        }
+        levelEntered = false;
+        itemEvent = 0;
+        if (messageT > 0) {
+            messageT -= tpf;
+            if (messageT <= 0) {
+                messageText.setText("");
+            }
+        }
+    }
+
+    /** Le monde vu par les scripts. */
+    private final class ScriptWorld implements fov.gs.data.LevelScript.World {
+        private final int ticks;
+
+        ScriptWorld(int ticks) {
+            this.ticks = ticks;
+        }
+
+        @Override
+        public int wallStrip(int cell) {
+            return scene.wallStripAt(cell);
+        }
+
+        @Override
+        public void setWallStrip(int cell, int strip) {
+            scene.setWallStrip(cell, strip);
+        }
+
+        @Override
+        public int itemInHand() {
+            if (selected == 0) {
+                return bodyWeapon < 0 ? 0x20 : bodyWeapon;
+            }
+            return selected <= inventory.size()
+                    ? inventory.get(selected - 1) - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT : 0x20;
+        }
+
+        @Override
+        public Boolean objectIntact(int cell) {
+            LevelScene.Target t = scene.targetAt(cell);
+            return t == null ? null : t.alive();
+        }
+
+        @Override
+        public boolean touchedLockedDoor(int cell) {
+            return touchedLocked.contains(cell);
+        }
+
+        @Override
+        public int body() {
+            return body;
+        }
+
+        @Override
+        public int playerCell() {
+            Vector3f p = cam.getLocation();
+            return (int) Math.floor(p.z) * LevelMap.WIDTH + (int) Math.floor(p.x);
+        }
+
+        @Override
+        public int playerAngle() {
+            Vector3f d = cam.getDirection();
+            double a = Math.atan2(d.z, d.x) * LevelMap.FULL_TURN / (2 * Math.PI);
+            return (int) Math.floorMod(Math.round(a), (long) LevelMap.FULL_TURN);
+        }
+
+        @Override
+        public boolean levelEntered() {
+            return levelEntered;
+        }
+
+        @Override
+        public boolean switchUsed() {
+            return switchUsed;
+        }
+
+        @Override
+        public int itemEvent() {
+            return itemEvent;
+        }
+
+        @Override
+        public fov.gs.data.LevelScript.Door door(int cell) {
+            LevelScene.Door d = scene.doorAt(cell);
+            if (d == null) {
+                return null;
+            }
+            return new fov.gs.data.LevelScript.Door() {
+                @Override
+                public boolean locked() {
+                    return d.locked;
+                }
+
+                @Override
+                public void setLocked(boolean locked) {
+                    d.locked = locked;
+                }
+
+                @Override
+                public boolean destroyed() {
+                    return false;
+                }
+
+                @Override
+                public boolean open() {
+                    return d.state() != LevelScene.Door.State.CLOSED;
+                }
+
+                @Override
+                public void startOpening() {
+                    if (d.open()) {
+                        scene.playDoorSound(d, true);
+                    }
+                }
+
+                @Override
+                public void startClosing() {
+                    if (d.close()) {
+                        scene.playDoorSound(d, false);
+                    }
+                }
+            };
+        }
+
+        @Override
+        public int enemiesAlive() {
+            return scene.enemiesAlive();
+        }
+
+        @Override
+        public boolean enemyAlive(int id) {
+            return scene.enemyAlive(id);
+        }
+
+        @Override
+        public boolean continueHeld() {
+            return enterHeld;
+        }
+
+        @Override
+        public void message(int number, int table) {
+            String text = stage == null ? null : stage.message(number);
+            if (text != null && !text.isEmpty()) {
+                if (!text.equals(messageText.getText())) {
+                    System.out.println("Message " + number + " : " + text.replace('\n', ' '));
+                }
+                messageText.setText(text);
+                messageT = 6f;
+            }
+        }
+
+        @Override
+        public void damagePlayer(int amount) {
+            playerHit(amount, "script");
+        }
+
+        @Override
+        public void destroyObject(int cell) {
+            scene.destroyAt(cell);
+        }
+
+        @Override
+        public void triggerObject(int cell) {
+            unsupported(11, cell, 0);
+        }
+
+        @Override
+        public int ticks() {
+            return ticks;
+        }
+
+        @Override
+        public void unsupported(int code, int a, int b) {
+            if (reportedActions.add(code)) {
+                System.out.printf(Locale.ROOT, "Script : action %d (%d, %d) non reproduite%n", code, a, b);
+            }
         }
     }
 
@@ -568,7 +825,7 @@ public final class Main extends SimpleApplication {
     private void hideTextForShot() {
         setDisplayFps(false);
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
-            if (weaponView == null || child != weaponView.node()) {
+            if ((weaponView == null || child != weaponView.node()) && child != messageText) {
                 child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         }
@@ -642,6 +899,7 @@ public final class Main extends SimpleApplication {
         if (weaponView != null) {
             weaponView.update(tpf);
         }
+        runScripts(tpf);
         if (ALERT_TEST) {
             if (!alertDone) {
                 scene.alertAll();

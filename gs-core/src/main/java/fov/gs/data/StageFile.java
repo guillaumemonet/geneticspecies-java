@@ -21,7 +21,10 @@ import java.util.stream.Stream;
  * Le jeu charge le fichier de la dizaine du niveau courant ($5B25E) et le lit quand le
  * joueur est dans une cabine ($5BB84), puis haut / bas parcourent la liste ($5BC66).
  *
- * <p>Les autres entrees (textes, zones) restent a identifier.
+ * <p>Scripts des niveaux : entree 0x582 (commun a l'etape) et 0x582 + chiffre des unites
+ * du niveau ; le jeu les execute a chaque image ($4F6FE), voir {@link LevelScript}.
+ * Messages : entree 0x593 + n, texte code (0-25 = a-z, 0x1D-0x26 = 0-9, 0x30 = espace,
+ * 0x29 . 0x2A , 0x2B : 0x27 ! 0x28 ? 0x44 ' 0x2C tiret, 0x82 = ligne suivante, 0x98 = fin) ; plusieurs messages se partagent souvent un texte.
  */
 public final class StageFile {
 
@@ -87,5 +90,77 @@ public final class StageFile {
             out.add(new Destination(w & 0xFF, w >> 8));
         }
         return Collections.unmodifiableList(out);
+    }
+
+    private static final int SCRIPTS = 0x582;
+    private static final int MESSAGES = 0x593;
+
+    /** Enregistrements du script commun de l'etape ; null s'il n'y en a pas. */
+    public byte[] stageScript() {
+        return scriptAt(SCRIPTS);
+    }
+
+    /** Enregistrements du script du niveau (BCD) ; null s'il n'y en a pas. */
+    public byte[] levelScript(int levelBcd) {
+        return scriptAt(SCRIPTS + (levelBcd & 0xF));
+    }
+
+    /** Copie des enregistrements de 8 octets, jusqu'a l'operation 1 comprise. */
+    private byte[] scriptAt(int entry) {
+        if (entry >= file.tableEntries() || file.pointer(entry) == -1) {
+            return null;
+        }
+        byte[] data = file.payload();
+        int o = file.pointer(entry);
+        int end = o;
+        while (true) {
+            Bytes.require(data, end, 8, file.name() + " script");
+            end += 8;
+            if (data[end - 8] == 1) {
+                return java.util.Arrays.copyOfRange(data, o, end);
+            }
+        }
+    }
+
+    /** Message {@code n} decode (lignes separees par un saut de ligne) ; null s'il n'existe pas. */
+    public String message(int n) {
+        int entry = MESSAGES + n;
+        if (n < 0 || entry >= file.tableEntries() || file.pointer(entry) == -1) {
+            return null;
+        }
+        byte[] data = file.payload();
+        StringBuilder sb = new StringBuilder();
+        for (int o = file.pointer(entry); o < data.length; o++) {
+            int c = data[o] & 0xFF;
+            if (c == 0x98) {
+                break;
+            }
+            sb.append(decode(c));
+        }
+        return sb.toString().strip();
+    }
+
+    static String decode(int c) {
+        if (c < 26) {
+            return String.valueOf((char) ('a' + c));
+        }
+        if (c >= 0x1D && c <= 0x26) {
+            return String.valueOf((char) ('0' + c - 0x1D));
+        }
+        return switch (c) {
+            case 0x30 -> " ";
+            case 0x82 -> "\n";
+            case 0x29 -> ".";
+            case 0x2A -> ",";
+            case 0x27 -> "!";
+            case 0x28 -> "?";
+            case 0x44 -> "'";
+            case 0x2B -> ":";
+            case 0x2C -> "-";
+            case 0x1B, 0x1C -> "\"";
+            case 0x47 -> "(";
+            case 0x46 -> ")";
+            default -> c < 0x80 ? "" : "";
+        };
     }
 }
