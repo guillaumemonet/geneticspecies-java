@@ -113,7 +113,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - **sons** : six tableaux par événement dans `Objects` ; seules les portes ont un son
   d'ouverture et de fermeture, et un son absent de la banque n'est pas joué, comme dans le jeu ;
 - **collisions** : la case de départ est libre dans les 19 niveaux ; les portes fermées ne
-  figurent pas dans la grille (passage central libre sous 854 portes), le moteur les ajoute.
+  figurent pas dans la grille (passage central libre sous 854 portes), le moteur les ajoute ;
+  comme le jeu ($5E958), un objet solide bloque sa case et ses quatre voisines.
 
 ![Plan du niveau 38 reconstitué depuis LevelNN.Map](docs/screenshots/niveau38-plan.jpg)
 
@@ -126,9 +127,10 @@ sont couvertes par les tests sur les 19 niveaux :
 - [ ] Assombrissement à la distance exact (table calculée au démarrage, approchée par un brouillard)
 - [x] Portes et panneaux en position fermée
 - [x] Ouverture des portes avec leur son, objets animés
-- [ ] Fermeture automatique, ascenseurs, textures murales animées
+- [ ] Ascenseurs, textures murales animées
 - [ ] Animations des ennemis (8 directions), comportement
-- [x] Collisions (marge de la grille, portes fermées)
+- [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
+- [x] Fermeture automatique des portes avec leur son
 - [ ] Armes, combat, interface
 
 ## Crédits
