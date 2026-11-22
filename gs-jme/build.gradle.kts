@@ -18,18 +18,16 @@ application {
     mainClass.set("fov.gs.jme.Main")
 }
 
-tasks.named<JavaExec>("run") {
-    enabled = false
-}
-
-// gradle play                       -> niveau 01
-// gradle play --args="38"           -> niveau 38
-// gradle play -Dgs.shot=../shot.png -> capture d'ecran apres quelques images puis sortie
-tasks.register<JavaExec>("play") {
+// gradle run                        -> niveau 01 (depuis la racine du projet)
+// gradle run --args="38"            -> niveau 38
+// gradle run -Dgs.shot=../shot.png  -> capture d'ecran apres quelques images puis sortie
+// « play » fait la meme chose que « run ».
+fun JavaExec.configureGame() {
     group = "application"
-    description = "Lance un niveau : gradle play --args=\"01\""
+    description = "Lance un niveau : gradle run --args=\"01\""
     mainClass.set("fov.gs.jme.Main")
     classpath = sourceSets["main"].runtimeClasspath
+    // les donnees se trouvent a cote du projet, pas sous gs-jme/
     workingDir = rootProject.projectDir
     doFirst {
         System.getProperties().forEach { k, v ->
@@ -37,3 +35,6 @@ tasks.register<JavaExec>("play") {
         }
     }
 }
+
+tasks.named<JavaExec>("run") { configureGame() }
+tasks.register<JavaExec>("play") { configureGame() }

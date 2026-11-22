@@ -40,8 +40,8 @@ les modifier ni les convertir sur disque.
    son chemin en second argument.
 
 ```
-./gradlew :gs-jme:play --args="01"                       # niveau 01
-./gradlew :gs-jme:play --args="38 C:/jeux/Genetics/GeneticSpecies"
+./gradlew run                                            # niveau 01
+./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
 Déplacements : ZQSD/WASD et souris. Échap pour quitter.
@@ -66,7 +66,7 @@ Paramètres Windows → Système → Affichage → Graphiques → ajouter `java.
 ```
 ./gradlew test -Dgs.data=../sources/Genetics/GeneticSpecies   # tests, dont ceux sur les vrais fichiers
 ./gradlew :gs-cli:cli --args="probe ../sources/Genetics/GeneticSpecies"
-./gradlew :gs-jme:play -Dgs.shot=capture.png                  # capture automatique puis sortie
+./gradlew run -Dgs.shot=capture.png                         # capture automatique puis sortie
 ```
 
 Les tests unitaires fabriquent leurs propres faux fichiers. Les tests sur les fichiers
