@@ -438,6 +438,10 @@ class FormatsTest {
         }
         assertTrue(links > 50, links + " liaisons");
 
+        // cercle a anneaux dans l'executable : un disque d'environ 85 pixels
+        ObjectFrames.Frame ring = ExecutableImages.ring(dir.resolve("GeneticSpecies.Exe"));
+        assertTrue(ring != null && ring.image().width() > 60, "cercle de l'executable");
+
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());
         assertTrue(new WallTextures(walls).present().size() > 40);
