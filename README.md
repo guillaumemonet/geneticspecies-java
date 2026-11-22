@@ -109,6 +109,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - **halos** : la table de mélange n° 8 éclaircit le décor vers le blanc, comme dans le jeu ;
 - **hauteur des sprites** : toute image s'inscrit dans une boîte de 128 lignes comptées depuis
   le haut (aucun pixel sous la ligne 128 dans les 7708 images) ;
+- **objets à ramasser** : l'octet +0x22 de la fiche vaut 02 (inventaire), 04 (énergie) ou
+  08 (soin) pour exactement les 586 objets ramassables placés dans les 19 niveaux ;
 - **portes** : axe et largeur lus dans les paramètres de l'objet placé ; la largeur égale
   celle du passage dans 1057 cas, et les inscriptions se lisent dans les deux axes ;
 - **animations** : l'octet de comportement des fiches distingue boucle (gemmes), intervalles
@@ -149,7 +151,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Premier combat : tir, ennemis touchés et tués (poses du jeu), objets destructibles
 - [x] Ennemis : poste, alerte au bruit, vue, poursuite, tir (dégâts lus dans leur fiche) ; santé du joueur
 - [x] Recherche de chemin (champ de distances sur la grille ; le graphe d'origine reste à décoder)
-- [ ] Arme en main (graphismes non trouvés), objets à ramasser, interface
+- [x] Objets à ramasser : soins, énergie, inventaire de 3 places (classe +0x22 de la fiche)
+- [ ] Arme en main (graphismes non trouvés), effet des objets d'inventaire, interface
 
 ## Crédits
 
