@@ -1,0 +1,18 @@
+.gradle/
+build/
+out/
+*.class
+.idea/
+*.iml
+local.properties
+
+# Aucune donnee du jeu d'origine dans ce depot : ni les archives Aminet, ni ce qu'on en
+# extrait. Le joueur fournit ses propres fichiers (licence Marble Eyes, GS-Licence.Txt).
+/sources/
+/extracted/
+*.lha
+*.png
+
+# Captures du moteur pour la documentation (pas des fichiers du jeu)
+!docs/screenshots/
+!docs/screenshots/*.jpg

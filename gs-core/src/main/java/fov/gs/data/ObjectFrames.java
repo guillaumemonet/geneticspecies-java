@@ -1,0 +1,112 @@
+package fov.gs.data;
+
+/**
+ * Fichier {@code LevelNN.Objects} : images des sprites (ennemis, objets, armes du joueur).
+ *
+ * <p>Table de 0xDA6 pointeurs (voir {@link GsFile}), indexee par numero d'image. Les
+ * animations du jeu avancent d'un numero au suivant jusqu'a une entree nulle. Plages
+ * observees dans le code de l'executable et dans les images :
+ * <pre>
+ *  0x000-0x0FF  objets, effets, explosions ; 46 octets de description precedent la
+ *               premiere image ($5E784)
+ *  0x900-0xCFF  ennemis, 64 images par type (8 directions x 8 poses ?) ; 108 octets de
+ *               description precedent la premiere image ($5E9CA : (type - 1) * 64 + 0x900)
+ *  0xD00-0xD7F  traitement particulier, non identifie
+ *  0xD80-...    autre chose que des images
+ * </pre>
+ * Le sens gauche-droite des colonnes n'est pas encore confirme (aucune inscription dans
+ * les sprites pour trancher) : la colonne 0 est placee a gauche.
+ *
+ * Une image :
+ * <pre>
+ *  0  WORD   largeur L en colonnes
+ *  2  3 oct. non identifies (le dernier vaut souvent 0, 1, 9... : table de transparence ?)
+ *  5  L WORD decalage de chaque colonne depuis le debut de l'image, FFFF = colonne vide
+ *            (les donnees des colonnes sont rangees de la derniere a la premiere)
+ *  colonne : segments [y][n][n pixels], au moins un, tant que l'octet suivant n'est pas 0
+ * </pre>
+ * Les pixels non couverts par un segment sont transparents. Des octets nuls de bourrage
+ * peuvent suivre le terminateur d'une colonne.
+ */
+public final class ObjectFrames {
+
+    /** Limite au-dela de laquelle les entrees ne sont plus des images. */
+    public static final int FRAME_LIMIT = 0xD80;
+    public static final int MAX_WIDTH = 320;
+
+    /** Image a palette et masque d'opacite. */
+    public record Frame(int number, IndexedImage image, boolean[] opaque, int flags) {
+    }
+
+    private final GsFile file;
+    private final byte[] data;
+
+    public ObjectFrames(GsFile file) {
+        this.file = file;
+        this.data = file.payload();
+    }
+
+    public int entries() {
+        return Math.min(file.tableEntries(), FRAME_LIMIT);
+    }
+
+    public boolean exists(int number) {
+        return number < entries() && file.pointer(number) != -1;
+    }
+
+    /** Decode l'image ; leve {@link GsFormatException} si l'entree n'en est pas une. */
+    public Frame frame(int number) {
+        int o = file.pointer(number);
+        String what = file.name() + " image 0x" + Integer.toHexString(number);
+        if (o == -1) {
+            throw new IllegalArgumentException(what + " absente");
+        }
+        Bytes.require(data, o, 5, what);
+        int width = Bytes.u16(data, o);
+        if (width == 0 || width > MAX_WIDTH) {
+            throw new GsFormatException(what + " : largeur " + width);
+        }
+        Bytes.require(data, o + 5, 2 * width, what);
+        int flags = Bytes.u8(data, o + 2) << 16 | Bytes.u8(data, o + 3) << 8 | Bytes.u8(data, o + 4);
+
+        // Premiere passe : hauteur
+        int height = 1;
+        for (int c = 0; c < width; c++) {
+            int col = Bytes.u16(data, o + 5 + 2 * c);
+            if (col == 0xFFFF) {
+                continue;
+            }
+            int a = o + col;
+            do {
+                Bytes.require(data, a, 2, what);
+                int y = Bytes.u8(data, a);
+                int n = Bytes.u8(data, a + 1);
+                height = Math.max(height, y + n);
+                a += 2 + n;
+                Bytes.require(data, a, 1, what);
+            } while (data[a] != 0);
+        }
+
+        byte[] px = new byte[width * height];
+        boolean[] opaque = new boolean[width * height];
+        for (int c = 0; c < width; c++) {
+            int col = Bytes.u16(data, o + 5 + 2 * c);
+            if (col == 0xFFFF) {
+                continue;
+            }
+            int x = c;
+            int a = o + col;
+            do {
+                int y = Bytes.u8(data, a);
+                int n = Bytes.u8(data, a + 1);
+                Bytes.require(data, a + 2, n, what);
+                for (int k = 0; k < n; k++) {
+                    px[(y + k) * width + x] = data[a + 2 + k];
+                    opaque[(y + k) * width + x] = true;
+                }
+                a += 2 + n;
+            } while (data[a] != 0);
+        }
+        return new Frame(number, new IndexedImage(width, height, px), opaque, flags);
+    }
+}
