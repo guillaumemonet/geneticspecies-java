@@ -306,6 +306,14 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x36);
     }
 
+    /**
+     * Son joue quand on actionne un interrupteur : octet +0x6E de l'en-tete, lu en $52E3A
+     * (254 dans les 19 niveaux ; les octets +0x6C a +0x77 sont des sons communs).
+     */
+    public int switchSound() {
+        return Bytes.u8(data, pointer(HEADER) + 0x6E);
+    }
+
     public Start playerStart() {
         int o = pointer(HEADER);
         return new Start(Bytes.u16(data, o + 2), Bytes.u16(data, o + 4), Bytes.u16(data, o));

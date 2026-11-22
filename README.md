@@ -45,7 +45,7 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte proche.
+Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte ou actionner un interrupteur proche.
 F : vol libre sans collisions (exploration). Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
@@ -83,7 +83,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 |---|---|---|
 | en-tête commun | `Genetic_Species.` + nom, table de pointeurs relogés, deux sommes de contrôle | complet, sommes vérifiées sur tous les fichiers |
 | `LevelNN.Map` | grille 256 × 128 des murs, zones et graphe de navigation, objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie |
-| `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes ; murs animés ; textures d'interrupteurs | complet (interrupteurs lus, pas encore actifs) |
+| `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes ; murs animés ; textures d'interrupteurs | complet |
 | `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31) : variantes par zone, animation | complet |
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
@@ -133,7 +133,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Portes et panneaux en position fermée
 - [x] Ouverture des portes avec leur son, objets animés
 - [x] Murs animés (ventilateurs…), ennemis infranchissables
-- [ ] Interrupteurs, ascenseurs entre niveaux
+- [x] Interrupteurs muraux (bascule de texture et son)
+- [ ] Ascenseurs entre niveaux
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son
