@@ -67,9 +67,7 @@ final class LevelScene {
     static final float WALL_ANIM_FPS = TICKS_PER_SECOND / 4f;
     private final List<Door> doors = new ArrayList<>();
     /** Cases bloquees par les objets solides (bit 3 de l'octet +0x25 de leur fiche). */
-    private final java.util.Set<Integer> solidCells = new java.util.HashSet<>();
-    /** Cases occupees par les ennemis (separees : ils bougeront). */
-    private final java.util.Set<Integer> enemyCells = new java.util.HashSet<>();
+    private final Map<Integer, Integer> solidCells = new HashMap<>();
     /** Duree pendant laquelle une porte reste ouverte (non trouvee dans le jeu). */
     static final float DOOR_OPEN_SECONDS = 4f;
     private Sounds sounds;
@@ -415,6 +413,7 @@ final class LevelScene {
         ObjectFrames of = level.objects();
         for (LevelMap.Placement p : level.map().placements()) {
             int type = p.type();
+            lastSolid.clear();
             markSolid(p);
             if (p.isPanel()) {
                 if (addPanel(node, p)) {
@@ -440,6 +439,19 @@ final class LevelScene {
                 continue;
             }
             animate(g, ot);
+            // objet destructible : resistance et images de destruction de sa fiche
+            if (ot.strength() > 0 && ot.destroyFirst() > 0 && ot.destroyLast() >= ot.destroyFirst()) {
+                Target t = new Target();
+                t.geometry = g;
+                t.number = type;
+                t.center = new Vector3f(p.column() + 0.5f, 0, p.row() + 0.5f);
+                t.radius = spriteSizes.get(first)[0] / 2;
+                t.hp = ot.strength();
+                t.destroyFirst = ot.destroyFirst();
+                t.destroyLast = ot.destroyLast();
+                t.cells.addAll(lastSolid);
+                targets.add(t);
+            }
             objects++;
         }
         for (LevelMap.Enemy e : level.map().enemies()) {
@@ -447,20 +459,246 @@ final class LevelScene {
             if (g == null) {
                 continue;
             }
-            List<Material> dirs = new ArrayList<>();
-            for (int d = 0; d < ObjectFrames.DIRECTIONS; d++) {
-                dirs.add(spriteMaterial(e.type() + d));
-            }
-            g.addControl(new DirectionalSprite(dirs, direction(e.angle())));
+            EnemyActor a = new EnemyActor();
+            a.geometry = g;
+            a.number = e.type();
+            a.center = new Vector3f(e.column() + 0.5f, 0, e.row() + 0.5f);
+            a.radius = spriteSizes.get(e.type())[0] / 2;
+            a.hp = ENEMY_HP;
+            a.facing = direction(e.angle());
             // immobiles pour l'instant : ils bloquent leur case et ses voisines (hypothese,
             // la fiche d'ennemi de 108 octets n'est pas encore decodee)
             int key = e.row() * LevelMap.WIDTH + e.column();
             for (int k : new int[]{key, key - 1, key + 1, key - LevelMap.WIDTH, key + LevelMap.WIDTH}) {
-                enemyCells.add(k);
+                addSolid(k);
+                a.cells.add(k);
             }
+            g.addControl(new EnemyControl(a));
+            targets.add(a);
             enemies++;
         }
         return node;
+    }
+
+    // ---------------------------------------------------------------- combat
+
+    /**
+     * Points de vie provisoires d'un ennemi et degats d'un tir : la fiche d'ennemi de 108
+     * octets et les armes ne sont pas encore decodees.
+     */
+    static final int ENEMY_HP = 100;
+    static final int SHOT_DAMAGE = 34;
+    /** Cadence des animations de destruction et de mort (non trouvee dans le jeu). */
+    static final float DEATH_FPS = 10f;
+
+    /** Cible : objet destructible ou ennemi. */
+    static class Target {
+        Geometry geometry;
+        int number;
+        Vector3f center;
+        float radius;
+        int hp;
+        int destroyFirst;
+        int destroyLast;
+        /** Cases bloquees par la cible, liberees a sa destruction. */
+        final List<Integer> cells = new ArrayList<>();
+        /** Temps depuis la destruction, -1 tant qu'elle tient. */
+        float deadT = -1;
+
+        boolean alive() {
+            return deadT < 0;
+        }
+    }
+
+    /** Ennemi : 64 images (8 directions x 8 poses : 0 repos, 5 touche, 7 mort). */
+    static final class EnemyActor extends Target {
+        Vector3f facing;
+        float hitT;
+    }
+
+    private final List<Target> targets = new ArrayList<>();
+
+    /** Resultat d'un tir, pour le journal et les essais. */
+    record Shot(String what, float distance, boolean killed) {
+    }
+
+    /**
+     * Tir instantane depuis {@code origin} dans la direction horizontale de {@code dir} :
+     * s'arrete au premier mur ou porte fermee ; touche la cible la plus proche dont le
+     * sprite croise la ligne de tir. Sons : impact et destruction lus dans les tables
+     * d'evenements de la cible (Objects, entrees 0xDA2 et 0xDA5).
+     */
+    Shot shoot(Vector3f origin, Vector3f dir) {
+        Vector3f d = new Vector3f(dir.x, 0, dir.z);
+        if (d.lengthSquared() < 1e-6f) {
+            return new Shot("rien", 0, false);
+        }
+        d.normalizeLocal();
+        float wall = 0;
+        while (wall < 64f) {
+            float x = origin.x + d.x * wall;
+            float z = origin.z + d.z * wall;
+            int cx = (int) Math.floor(x);
+            int cz = (int) Math.floor(z);
+            if (cx < 0 || cz < 0 || cx >= LevelMap.WIDTH || cz >= LevelMap.HEIGHT
+                    || LevelMap.isSolid(level.map().wallCell(cx, cz)) || closedDoorAt(cz * LevelMap.WIDTH + cx)) {
+                break;
+            }
+            wall += 0.05f;
+        }
+        Target best = null;
+        float bestT = wall;
+        for (Target t : targets) {
+            if (!t.alive()) {
+                continue;
+            }
+            float vx = t.center.x - origin.x;
+            float vz = t.center.z - origin.z;
+            float along = vx * d.x + vz * d.z;
+            if (along <= 0 || along >= bestT) {
+                continue;
+            }
+            float perp = Math.abs(vx * d.z - vz * d.x);
+            if (perp <= Math.max(0.35f, t.radius * 0.8f)) {
+                best = t;
+                bestT = along;
+            }
+        }
+        if (best == null) {
+            return new Shot("mur", wall, false);
+        }
+        ObjectFrames of = level.objects();
+        best.hp -= SHOT_DAMAGE;
+        boolean killed = best.hp <= 0;
+        if (sounds != null) {
+            sounds.play(of.sound(ObjectFrames.SoundEvent.IMPACT, best.number), best.center);
+        }
+        if (best instanceof EnemyActor e) {
+            e.hitT = 0.25f;
+        }
+        if (killed) {
+            best.deadT = 0;
+            for (int k : best.cells) {
+                removeSolid(k);
+            }
+            if (sounds != null) {
+                sounds.play(of.sound(ObjectFrames.SoundEvent.DESTROY, best.number), best.center);
+            }
+            if (!(best instanceof EnemyActor)) {
+                List<Integer> frames = new ArrayList<>();
+                for (int f = best.destroyFirst; f <= best.destroyLast; f++) {
+                    frames.add(f);
+                }
+                best.geometry.removeControl(SpriteAnim.class);
+                best.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
+            }
+        }
+        return new Shot((best instanceof EnemyActor ? "ennemi " : "objet ") + Integer.toHexString(best.number),
+                bestT, killed);
+    }
+
+    private boolean closedDoorAt(int key) {
+        for (Door door : doors) {
+            if (!door.isPassable() && door.cells.contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Affiche l'image {@code frame} sur un sprite en billboard : materiau et taille du quad
+     * (les images d'une animation n'ont pas toutes la meme largeur). Image vide : masque.
+     */
+    void setSpriteFrame(Geometry g, int frame) {
+        Material m = spriteMaterial(frame);
+        if (m == null) {
+            g.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            return;
+        }
+        g.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+        if (g.getMaterial() != m) {
+            float[] wh = spriteSizes.get(frame);
+            g.setMaterial(m);
+            g.setMesh(new Quad(wh[0], wh[1]));
+            g.setLocalTranslation(-wh[0] / 2, 0, 0);
+        }
+    }
+
+    /**
+     * Animation d'un sprite par numeros d'image : en boucle, a phase aleatoire, ou une
+     * seule fois en gardant la derniere image (destruction).
+     */
+    private final class SpriteAnim extends AbstractControl {
+        private final List<Integer> frames;
+        private final float period;
+        private final boolean once;
+        private float t;
+
+        SpriteAnim(List<Integer> frames, float period, boolean once, boolean randomPhase) {
+            this.frames = frames;
+            this.period = period;
+            this.once = once;
+            this.t = randomPhase ? (float) Math.random() * period * frames.size() : 0;
+        }
+
+        @Override
+        protected void controlUpdate(float tpf) {
+            t += tpf;
+            int i = (int) (t / period);
+            i = once ? Math.min(frames.size() - 1, i) : i % frames.size();
+            setSpriteFrame((Geometry) spatial, frames.get(i));
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+        }
+    }
+
+    /**
+     * Image d'un ennemi selon l'angle de vue et son etat : colonne = direction (0 = de
+     * face, 2 = profil tourne vers la droite de l'ecran, 4 = de dos), rangee 0 au repos,
+     * 5 touche, 7 = sequence de mort (images 56 a 63).
+     */
+    private final class EnemyControl extends AbstractControl {
+        private final EnemyActor a;
+
+        EnemyControl(EnemyActor a) {
+            this.a = a;
+        }
+
+        @Override
+        protected void controlUpdate(float tpf) {
+            if (a.hitT > 0) {
+                a.hitT -= tpf;
+            }
+            if (!a.alive()) {
+                a.deadT += tpf;
+            }
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+            int frame;
+            if (!a.alive()) {
+                frame = a.number + 56 + Math.min(7, (int) (a.deadT * DEATH_FPS));
+            } else {
+                Camera cam = vp.getCamera();
+                Vector3f c = cam.getLocation().subtract(spatial.getWorldTranslation());
+                c.y = 0;
+                if (c.lengthSquared() < 1e-6f) {
+                    return;
+                }
+                c.normalizeLocal();
+                // droite de l'observateur qui regarde l'ennemi : (-c) x haut = (c.z, 0, -c.x)
+                float side = a.facing.x * c.z - a.facing.z * c.x;
+                float front = a.facing.dot(c);
+                int col = Math.floorMod(Math.round(FastMath.atan2(side, front) / FastMath.QUARTER_PI),
+                        ObjectFrames.DIRECTIONS);
+                frame = a.number + (a.hitT > 0 ? 40 : 0) + col;
+            }
+            setSpriteFrame((Geometry) spatial, frame);
+        }
     }
 
     /**
@@ -534,23 +772,44 @@ final class LevelScene {
             int x = p.panelAlongX() ? p.column() + i : p.column();
             int z = p.panelAlongZ() ? p.row() + i : p.row();
             int key = z * LevelMap.WIDTH + x;
-            solidCells.add(key);
-            solidCells.add(key - 1);
-            solidCells.add(key + 1);
-            solidCells.add(key - LevelMap.WIDTH);
-            solidCells.add(key + LevelMap.WIDTH);
+            for (int k : new int[]{key, key - 1, key + 1, key - LevelMap.WIDTH, key + LevelMap.WIDTH}) {
+                addSolid(k);
+                lastSolid.add(k);
+            }
         }
     }
 
-    /** Animations permanentes : boucle (bit 3) ou intervalles aleatoires (bit 4). */
+    /** Cases ajoutees par le dernier appel a markSolid (pour les cibles destructibles). */
+    private final List<Integer> lastSolid = new ArrayList<>();
+
+    private void addSolid(int key) {
+        solidCells.merge(key, 1, Integer::sum);
+    }
+
+    private void removeSolid(int key) {
+        solidCells.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null);
+    }
+
+    /**
+     * Animations permanentes : boucle (bit 3) ou intervalles aleatoires (bit 4). Une image
+     * vide dans l'animation eteint l'objet (clignotement).
+     */
     private void animate(Geometry g, ObjectFrames.ObjectType ot) {
         if (!ot.hasIdleAnimation() || ot.triggered()) {
             return;
         }
-        // une image vide (null) dans l'animation eteint l'objet : clignotement
-        List<Material> mats = frameMaterials(ot);
         float period = ot.loops() ? 1f / IDLE_FPS : Math.abs(ot.period()) / TICKS_PER_SECOND;
-        g.addControl(new FrameCycler(mats, period, ot.randomlyAnimated()));
+        if (g.getMesh() instanceof Quad) {
+            // billboard : la taille du quad suit chaque image
+            List<Integer> frames = new ArrayList<>();
+            for (int f = ot.idleFirst(); f <= ot.idleLast(); f++) {
+                frames.add(f);
+            }
+            g.addControl(new SpriteAnim(frames, period, false, ot.randomlyAnimated()));
+        } else {
+            // panneau plat : son maillage est fixe, seule la texture change
+            g.addControl(new FrameCycler(frameMaterials(ot), period, ot.randomlyAnimated()));
+        }
     }
 
     private List<Material> frameMaterials(ObjectFrames.ObjectType ot) {
@@ -590,7 +849,7 @@ final class LevelScene {
             return false;
         }
         int key = z * LevelMap.WIDTH + x;
-        if (solidCells.contains(key) || enemyCells.contains(key)) {
+        if (solidCells.containsKey(key)) {
             return false;
         }
         for (Door d : doors) {
@@ -818,45 +1077,6 @@ final class LevelScene {
 
         @Override
         protected void controlRender(RenderManager rm, ViewPort vp) {
-        }
-    }
-
-    /**
-     * Choisit parmi les 8 directions d'un ennemi selon l'angle de vue. Colonne 0 = de
-     * face, 2 = l'ennemi regarde vers la droite de l'ecran (profil arme pointee a droite),
-     * 4 = de dos, 6 = vers la gauche.
-     */
-    private static final class DirectionalSprite extends AbstractControl {
-        private final List<Material> dirs;
-        private final Vector3f facing;
-
-        DirectionalSprite(List<Material> dirs, Vector3f facing) {
-            this.dirs = dirs;
-            this.facing = facing;
-        }
-
-        @Override
-        protected void controlUpdate(float tpf) {
-        }
-
-        @Override
-        protected void controlRender(RenderManager rm, ViewPort vp) {
-            Camera cam = vp.getCamera();
-            Vector3f c = cam.getLocation().subtract(spatial.getWorldTranslation());
-            c.y = 0;
-            if (c.lengthSquared() < 1e-6f) {
-                return;
-            }
-            c.normalizeLocal();
-            // droite de l'observateur qui regarde l'ennemi : (-c) x haut = (c.z, 0, -c.x)
-            float side = facing.x * c.z - facing.z * c.x;
-            float front = facing.dot(c);
-            float phi = FastMath.atan2(side, front);
-            int col = Math.floorMod(Math.round(phi / FastMath.QUARTER_PI), ObjectFrames.DIRECTIONS);
-            Material m = dirs.get(col);
-            if (m != null) {
-                ((Geometry) spatial).setMaterial(m);
-            }
         }
     }
 

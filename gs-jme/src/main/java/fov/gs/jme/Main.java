@@ -156,6 +156,18 @@ public final class Main extends SimpleApplication {
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
         inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
         inputManager.addMapping("Partir", new KeyTrigger(KeyInput.KEY_RETURN));
+        inputManager.addMapping("Tirer", new com.jme3.input.controls.MouseButtonTrigger(
+                com.jme3.input.MouseInput.BUTTON_LEFT), new KeyTrigger(KeyInput.KEY_LCONTROL));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (pressed) {
+                fire();
+            }
+        }, "Tirer");
+        BitmapText cross = new BitmapText(guiFont);
+        cross.setText("+");
+        cross.setLocalTranslation(cam.getWidth() / 2f - cross.getLineWidth() / 2, cam.getHeight() / 2f
+                + cross.getLineHeight() / 2, 0);
+        guiNode.attachChild(cross);
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
             if (!pressed) {
                 return;
@@ -169,6 +181,10 @@ public final class Main extends SimpleApplication {
                 }
             }
         }, "Ouvrir", "Partir", "NiveauSuivant", "NiveauPrecedent");
+        // essai : tirer N fois droit devant
+        for (int i = 0; i < Integer.getInteger("gs.fire", 0); i++) {
+            fire();
+        }
         // essai : prendre la k-ieme destination de l'ascenseur ou l'on se trouve
         String liftProp = System.getProperty("gs.lift");
         if (liftProp != null) {
@@ -288,6 +304,13 @@ public final class Main extends SimpleApplication {
         liftText.setText("Ascenseur " + lift + " -> " + (d.isStation() ? "station (pas encore reproduite)"
                 : "niveau " + d.levelName() + ", ascenseur " + d.arrival())
                 + "   [Espace : destination suivante, Entree : partir]");
+    }
+
+    /** Tir droit devant (les degats et le son de l'arme du joueur restent a decoder). */
+    private void fire() {
+        LevelScene.Shot s = scene.shoot(cam.getLocation(), cam.getDirection());
+        System.out.printf(Locale.ROOT, "Tir : %s a %.1f cases%s%n", s.what(), s.distance(),
+                s.killed() ? ", detruit" : "");
     }
 
     /** Index de l'ascenseur dont la cabine contient le joueur, -1 sinon. */

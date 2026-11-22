@@ -45,7 +45,7 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
+Déplacements : ZQSD/WASD ou flèches, souris pour regarder, clic gauche ou Ctrl pour tirer. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
 d'ascenseur, choisir la destination (Entrée pour partir).
 F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
 Échap pour quitter.
@@ -146,7 +146,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son
-- [ ] Armes, combat, interface
+- [x] Premier combat : tir, ennemis touchés et tués (poses du jeu), objets destructibles
+- [ ] Arme en main (graphismes non trouvés), comportement des ennemis, santé, interface
 
 ## Crédits
 
