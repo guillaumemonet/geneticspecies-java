@@ -545,6 +545,78 @@ final class LevelScene {
         float walkT;
         float shootT;
         float cooldown = ATTACK_DELAY * (float) Math.random();
+        /** Bit 0 de +0x24 dans le jeu : peut se deplacer. */
+        boolean canMove = true;
+        /** Bit 1 de +0x24 : voit le joueur et l'attaque. */
+        boolean canAttack = true;
+        /** Pose imposee par un ordre (1 : touche, 2 : tir) avant d'attaquer, en secondes. */
+        float poseT;
+        int poseRow;
+    }
+
+    /**
+     * Ordre d'un script a un ennemi (table $60E50, posee sur l'etat +0x36 et les bits de
+     * +0x24) : 0 et 12 normal (a son poste jusqu'a voir le joueur), 3 et 11 inactif, 10 se
+     * deplace sans attaquer, 9 tient sa position et tire a vue (etat 9, $57D20 : bit 0
+     * efface, bit 5 qui le garde dans cet etat), 4 et 5 attaque tout de suite, 1 et 2 pose
+     * (touche, tir) puis attaque, 6 et 7 patrouille (ici : normal), 8 arrive (sans effet).
+     */
+    static void command(EnemyActor e, int order) {
+        switch (order) {
+            case 0, 6, 7, 12 -> {
+                e.canMove = true;
+                e.canAttack = true;
+            }
+            case 3, 11 -> {
+                e.canMove = false;
+                e.canAttack = false;
+                e.alerted = false;
+            }
+            case 10 -> {
+                e.canMove = true;
+                e.canAttack = false;
+                e.alerted = false;
+            }
+            case 9 -> {
+                e.canMove = false;
+                e.canAttack = true;
+            }
+            case 4, 5 -> {
+                e.canMove = true;
+                e.canAttack = true;
+                e.alerted = true;
+            }
+            case 1, 2 -> {
+                e.canAttack = true;
+                e.alerted = true;
+                e.poseT = 0.6f;
+                e.poseRow = order == 1 ? 5 : 6;
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** Ordre a l'ennemi dont la case de depart est {@code id} ; faux s'il n'existe pas. */
+    boolean commandEnemy(int id, int order) {
+        Target t = targetAt(id);
+        if (t instanceof EnemyActor e && e.alive()) {
+            command(e, order);
+            return true;
+        }
+        return false;
+    }
+
+    /** Ordre a tous les ennemis vivants du corps {@code body} (1 = ennemi 0x900). */
+    int commandBody(int body, int order) {
+        int n = 0;
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive() && (e.number - 0x900) / 0x40 + 1 == body) {
+                command(e, order);
+                n++;
+            }
+        }
+        return n;
     }
 
     /** Objet a ramasser (classe 02, 04 ou 08 de sa fiche). */
@@ -1034,6 +1106,14 @@ final class LevelScene {
                 a.deadT += tpf;
                 return;
             }
+            a.moving = false;
+            if (a.poseT > 0) {
+                a.poseT -= tpf;
+                return;
+            }
+            if (!a.canAttack) {
+                return;                                          // passif : ordre d'un script
+            }
             Vector3f to = player.subtract(a.center);
             to.y = 0;
             float dist = to.length();
@@ -1067,7 +1147,7 @@ final class LevelScene {
                 }
                 return;
             }
-            if (dist > 1.2f) {
+            if (dist > 1.2f && a.canMove) {
                 // a vue : droit sur le joueur ; sinon le chemin par les couloirs (champ de
                 // distances), en glissant le long des murs
                 Vector3f move = sees ? dir : pathDirection(a.center);
@@ -1110,7 +1190,9 @@ final class LevelScene {
                         ObjectFrames.DIRECTIONS);
                 // rangee : 5 touche, 6 tir, 0-4 marche (en boucle), 0 au repos
                 int row;
-                if (a.hitT > 0) {
+                if (a.poseT > 0) {
+                    row = a.poseRow;
+                } else if (a.hitT > 0) {
                     row = 5;
                 } else if (a.shootT > 0) {
                     row = 6;

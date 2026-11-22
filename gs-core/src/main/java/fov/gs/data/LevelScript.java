@@ -74,6 +74,12 @@ public final class LevelScript {
 
         void destroyObject(int cell);
 
+        /** Ordre {@code order} (table $60E50) a l'ennemi dont la case de depart est {@code id}. */
+        void commandEnemy(int id, int order);
+
+        /** Ordre a tous les ennemis du corps {@code body} (1 = ennemi 0x900). */
+        void commandBody(int body, int order);
+
         void triggerObject(int cell);
 
         /** Ticks de 50 Hz ecoules depuis l'image precedente. */
@@ -358,6 +364,8 @@ public final class LevelScript {
                 putWord(block, 6, (q - block) * 8);
             }
             case 9 -> w.destroyObject(a);
+            case 17 -> w.commandEnemy(a, b);
+            case 24 -> w.commandBody(a, b);
             case 11 -> w.triggerObject(a);
             case 12 -> w.setWallStrip(a, byteAt(pc, 7));
             case 13 -> w.damagePlayer(b);

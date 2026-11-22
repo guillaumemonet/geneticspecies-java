@@ -770,6 +770,16 @@ public final class Main extends SimpleApplication {
         }
 
         @Override
+        public void commandEnemy(int id, int order) {
+            scene.commandEnemy(id, order);
+        }
+
+        @Override
+        public void commandBody(int body, int order) {
+            scene.commandBody(body, order);
+        }
+
+        @Override
         public void triggerObject(int cell) {
             unsupported(11, cell, 0);
         }

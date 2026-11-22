@@ -44,6 +44,8 @@ class LevelScriptTest {
         @Override public void message(int number, int table) { messages.add(number); }
         @Override public void damagePlayer(int amount) { }
         @Override public void destroyObject(int cell) { }
+        @Override public void commandEnemy(int id, int order) { }
+        @Override public void commandBody(int body, int order) { }
         @Override public void triggerObject(int cell) { }
         @Override public int ticks() { return 1; }
         @Override public void unsupported(int code, int a, int b) { }
