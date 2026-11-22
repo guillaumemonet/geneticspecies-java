@@ -61,6 +61,10 @@ final class LevelScene {
     private int missingObjects;
     private int enemies;
     private int panels;
+    private final List<Door> doors = new ArrayList<>();
+    private Sounds sounds;
+    /** Cadence d'ouverture des portes : une image tous les 4 ticks (hypothese). */
+    static final float DOOR_FPS = TICKS_PER_SECOND / 4f;
     private final Map<Integer, Material> spriteMaterials = new HashMap<>();
     private final Map<Integer, float[]> spriteSizes = new HashMap<>();
 
@@ -264,27 +268,13 @@ final class LevelScene {
                 continue;
             }
             ObjectFrames.ObjectType ot = of.objectType(type);
-            List<Integer> frames = new ArrayList<>();
-            if (ot.hasIdleAnimation()) {
-                for (int f = ot.idleFirst(); f <= ot.idleLast(); f++) {
-                    frames.add(f);
-                }
-            } else {
-                frames.add(type);
-            }
-            Geometry g = billboard(node, frames.get(0), p.column() + 0.5f, p.row() + 0.5f);
+            int first = ot.hasIdleAnimation() && !ot.triggered() ? ot.idleFirst() : type;
+            Geometry g = billboard(node, first, p.column() + 0.5f, p.row() + 0.5f);
             if (g == null) {
                 missingObjects++;
                 continue;
             }
-            if (frames.size() > 1) {
-                // une image vide (null) dans l'animation eteint l'objet : clignotement
-                List<Material> mats = new ArrayList<>();
-                for (int f : frames) {
-                    mats.add(spriteMaterial(f));
-                }
-                g.addControl(new FrameCycler(mats, 1f / IDLE_FPS));
-            }
+            animate(g, ot);
             objects++;
         }
         for (LevelMap.Enemy e : level.map().enemies()) {
@@ -336,7 +326,60 @@ final class LevelScene {
         g.setMaterial(m);
         g.setQueueBucket(RenderQueue.Bucket.Transparent);
         node.attachChild(g);
+        ObjectFrames.ObjectType ot = level.objects().objectType(p.type());
+        if (ot.triggered()) {
+            Door door = new Door(frameMaterials(ot), a.add(b).multLocal(0.5f).addLocal(0, WALL_HEIGHT / 2, 0),
+                    level.objects().sound(ObjectFrames.SoundEvent.OPEN, p.type()));
+            g.addControl(door);
+            doors.add(door);
+        } else {
+            animate(g, ot);
+        }
         return true;
+    }
+
+    /** Animations permanentes : boucle (bit 3) ou intervalles aleatoires (bit 4). */
+    private void animate(Geometry g, ObjectFrames.ObjectType ot) {
+        if (!ot.hasIdleAnimation() || ot.triggered()) {
+            return;
+        }
+        // une image vide (null) dans l'animation eteint l'objet : clignotement
+        List<Material> mats = frameMaterials(ot);
+        float period = ot.loops() ? 1f / IDLE_FPS : Math.abs(ot.period()) / TICKS_PER_SECOND;
+        g.addControl(new FrameCycler(mats, period, ot.randomlyAnimated()));
+    }
+
+    private List<Material> frameMaterials(ObjectFrames.ObjectType ot) {
+        List<Material> mats = new ArrayList<>();
+        for (int f = ot.idleFirst(); f <= ot.idleLast(); f++) {
+            mats.add(spriteMaterial(f));
+        }
+        return mats;
+    }
+
+    /** Ouvre les portes fermees dont le centre est a moins de {@code reach} unites ; renvoie leur nombre. */
+    int openDoorsNear(Vector3f where, float reach) {
+        int n = 0;
+        for (Door d : doors) {
+            float dx = d.center.x - where.x;
+            float dz = d.center.z - where.z;
+            if (dx * dx + dz * dz <= reach * reach && d.open()) {
+                if (sounds != null) {
+                    sounds.play(d.openSound, d.center);
+                }
+                n++;
+            }
+        }
+        return n;
+    }
+
+    int doorCount() {
+        return doors.size();
+    }
+
+    /** Branche la lecture des sons (portes...). */
+    void setSounds(Sounds sounds) {
+        this.sounds = sounds;
     }
 
     /** Sprite en billboard pose sur le sol ; null si l'image manque. */
@@ -393,6 +436,56 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- controles
 
+    /**
+     * Porte : premiere image = fermee ; {@link #open()} joue les images d'ouverture une fois
+     * et la laisse ouverte.
+     */
+    static final class Door extends AbstractControl {
+        private final List<Material> frames;
+        final Vector3f center;
+        final int openSound;
+        private float t = -1;
+
+        Door(List<Material> frames, Vector3f center, int openSound) {
+            this.frames = frames;
+            this.center = center;
+            this.openSound = openSound;
+        }
+
+        /** Faux si la porte est deja ouverte ou en train de s'ouvrir. */
+        boolean open() {
+            if (t >= 0) {
+                return false;
+            }
+            t = 0;
+            return true;
+        }
+
+        boolean isOpening() {
+            return t >= 0;
+        }
+
+        @Override
+        protected void controlUpdate(float tpf) {
+            if (t < 0) {
+                return;
+            }
+            t += tpf;
+            int i = Math.min(frames.size() - 1, (int) (t * DOOR_FPS));
+            Material m = frames.get(i);
+            if (m == null) {
+                spatial.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            } else {
+                spatial.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+                ((Geometry) spatial).setMaterial(m);
+            }
+        }
+
+        @Override
+        protected void controlRender(RenderManager rm, ViewPort vp) {
+        }
+    }
+
     /** Fait defiler des materiaux a cadence fixe (animations de sol et d'objets). */
     private static final class FrameCycler extends AbstractControl {
         private final List<Material> frames;
@@ -400,8 +493,14 @@ final class LevelScene {
         private float t;
 
         FrameCycler(List<Material> frames, float period) {
+            this(frames, period, false);
+        }
+
+        /** @param randomPhase depart a un instant aleatoire (objets a intervalles aleatoires) */
+        FrameCycler(List<Material> frames, float period, boolean randomPhase) {
             this.frames = frames;
             this.period = period;
+            this.t = randomPhase ? (float) Math.random() * period * frames.size() : 0;
         }
 
         @Override

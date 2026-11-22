@@ -2,6 +2,9 @@ package fov.gs.jme;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.font.BitmapText;
+import com.jme3.input.KeyInput;
+import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.KeyTrigger;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
@@ -41,8 +44,13 @@ public final class Main extends SimpleApplication {
     private static final Pattern INTEGRATED = Pattern.compile(
             "Intel.*(HD|UHD|Iris)|AMD Radeon\\(TM\\) Graphics|Microsoft Basic Render", Pattern.CASE_INSENSITIVE);
 
+    /** Distance a laquelle Espace ou E ouvre une porte (centre de la porte, en cellules). */
+    private static final float DOOR_REACH = 3.5f;
+
     private final Level level;
     private final Path shot;
+    private final int shotFrame = Integer.getInteger("gs.frames", 30);
+    private LevelScene scene;
     private int frames;
 
     private Main(Level level, Path shot) {
@@ -72,9 +80,10 @@ public final class Main extends SimpleApplication {
     public void simpleInitApp() {
         String gpu = checkGpu();
 
-        LevelScene scene = new LevelScene(level, assetManager);
+        scene = new LevelScene(level, assetManager);
         long t0 = System.nanoTime();
         rootNode.attachChild(scene.build());
+        scene.setSounds(new Sounds(level.samples(), rootNode));
         System.out.printf(Locale.ROOT, "Niveau %s construit en %d ms : %s%n", level.number(),
                 (System.nanoTime() - t0) / 1_000_000, scene.stats());
 
@@ -95,9 +104,22 @@ public final class Main extends SimpleApplication {
         cam.setRotation(new Quaternion().fromAngles(0, yaw * FastMath.DEG_TO_RAD, 0));
         flyCam.setMoveSpeed(8f);
         flyCam.setDragToRotate(false);
+        // Espace est pris par la camera libre (monter) : on le lui retire pour les portes
+        if (inputManager.hasMapping("FLYCAM_Rise")) {
+            inputManager.deleteMapping("FLYCAM_Rise");
+        }
+        inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (pressed) {
+                scene.openDoorsNear(cam.getLocation(), DOOR_REACH);
+            }
+        }, "Ouvrir");
+        if (Boolean.getBoolean("gs.open")) {
+            System.out.println("Portes ouvertes au depart : " + scene.openDoorsNear(cam.getLocation(), DOOR_REACH));
+        }
 
         BitmapText hud = new BitmapText(guiFont);
-        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Echap pour quitter\n" + gpu);
+        hud.setText("Genetic Species - niveau " + level.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir, Echap : quitter\n" + gpu);
         hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
         guiNode.attachChild(hud);
         if (shot != null) {
@@ -137,7 +159,7 @@ public final class Main extends SimpleApplication {
             return;
         }
         frames++;
-        if (frames == 30) {
+        if (frames == shotFrame) {
             saveScreenshot();
             stop();
         }
