@@ -424,7 +424,7 @@ class FormatsTest {
             for (int lv = 0; lv < 0x40; lv++) {
                 for (int lift = 0; lift < 4; lift++) {
                     for (StageFile.Destination d : sf.destinations(lv, lift)) {
-                        if (d.isStation()) {
+                        if (d.isEnd()) {
                             continue;
                         }
                         Path target = dir.resolve("Level" + d.levelName() + ".Map");
@@ -441,6 +441,21 @@ class FormatsTest {
         // cercle a anneaux dans l'executable : un disque d'environ 85 pixels
         ObjectFrames.Frame ring = ExecutableImages.ring(dir.resolve("GeneticSpecies.Exe"));
         assertTrue(ring != null && ring.image().width() > 60, "cercle de l'executable");
+
+        // sequence de fin : 6 pages (la derniere « GAME OVER »), generique sur fond gris
+        Path fe = Outro.locate(dir);
+        assertTrue(fe != null, "LevelFE.Objects");
+        Outro outro = Outro.read(fe);
+        assertEquals(6, outro.pages().size());
+        for (Outro.Page p : outro.pages()) {
+            assertTrue(p.fadeIn() > 100 && p.hold() > 100 && p.fadeOut() > 100, "durees " + p);
+        }
+        int lit = 0;
+        for (byte px : outro.credits().pixels()) {
+            lit += px != 0 ? 1 : 0;
+        }
+        assertTrue(lit > outro.credits().pixels().length / 2, "generique : " + lit + " pixels non nuls");
+        assertTrue(new String(outro.music(), 0, 8, java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("CPLX"));
 
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());

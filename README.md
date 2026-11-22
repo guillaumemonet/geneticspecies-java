@@ -90,10 +90,10 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) avec leur fiche (résistance, mort, dégâts) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
-| `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; écrans de la station | ascenseurs complets, écrans à faire |
+| `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; la destination `0xFE` termine la partie | ascenseurs complets, autres entrées à identifier |
 | `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
-| `Levelfe.Objects` | cinématique 640 × 256 : une image clé (8 plans non entrelacés + palette RGB de 768 octets) puis des images par différences | image clé décodée, différences à faire |
+| `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format The Player 6.1 | pages et générique joués dans le moteur ; musique à faire |
 | `Winsiz*` | tables de projection précalculées pour chaque taille de vue | repéré |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
 
@@ -152,7 +152,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Interrupteurs muraux (bascule de texture et son)
 - [x] Changement de niveau dans le moteur (Page suivante / précédente)
 - [x] Ascenseurs : menu des destinations, arrivée dans la bonne cabine du niveau visé
-- [ ] Écran de la station (destination « station » des ascenseurs)
+- [x] Fin de la partie (destination `0xFE` des ascenseurs) : pages de fin en fondu et générique défilant, comme `LevelFE.Map`
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son

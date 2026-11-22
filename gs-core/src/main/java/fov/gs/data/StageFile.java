@@ -16,23 +16,24 @@ import java.util.stream.Stream;
  * <p>Table de 0x692 pointeurs (voir {@link GsFile}). L'entree
  * {@code 0x180 + niveau * 4 + ascenseur} (niveau en BCD : 0x38 pour le 38) vise la liste
  * des destinations de cet ascenseur : des WORD {@code (point d'arrivee << 8) | niveau},
- * terminee par 0 ; elle contient aussi l'arret courant. Le niveau 0xFE est la station.
+ * terminee par 0 ; elle contient aussi l'arret courant. Le niveau 0xFE termine la partie
+ * (sequence de fin, voir {@link Outro}) ; on le trouve aux niveaux 01, 11 et 38.
  * Le jeu charge le fichier de la dizaine du niveau courant ($5B25E) et le lit quand le
  * joueur est dans une cabine ($5BB84), puis haut / bas parcourent la liste ($5BC66).
  *
- * <p>Les autres entrees decrivent les ecrans de la station (zones des niveaux, textes).
+ * <p>Les autres entrees (textes, zones) restent a identifier.
  */
 public final class StageFile {
 
-    /** Niveau BCD de la station dans les listes de destinations. */
-    public static final int STATION = 0xFE;
+    /** Destination « fin de la partie » dans les listes (le jeu quitte et lance LevelFE.Map). */
+    public static final int END = 0xFE;
     private static final int LIFTS = 0x180;
 
     /** Destination d'un ascenseur : niveau (BCD) et point d'arrivee (index d'en-tete). */
     public record Destination(int level, int arrival) {
 
-        public boolean isStation() {
-            return level == STATION;
+        public boolean isEnd() {
+            return level == END;
         }
 
         /** Numero sur deux chiffres, ex. "03". */
