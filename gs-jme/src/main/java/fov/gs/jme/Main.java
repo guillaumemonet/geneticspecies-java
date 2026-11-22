@@ -76,6 +76,10 @@ public final class Main extends SimpleApplication {
     /** Sante du joueur (provisoire : la fiche du corps controle n'est pas lue). */
     private static final int PLAYER_HEALTH = 100;
     private int health = PLAYER_HEALTH;
+    /** Essais : -Dgs.alert=true alerte tous les ennemis et suit le plus proche. */
+    private static final boolean ALERT_TEST = Boolean.getBoolean("gs.alert");
+    private boolean alertDone;
+    private float alertClock;
     private float respawnT = -1;
     private StageFile stage;
     private List<StageFile.Destination> liftMenu;
@@ -200,7 +204,7 @@ public final class Main extends SimpleApplication {
             // Espace ouvre d'abord la porte de la cabine si elle est fermee, puis le menu
             for (int tries = 0; tries < 4 && liftMenu == null; tries++) {
                 use();
-                scene.update(cam.getLocation());
+                scene.update(cam.getLocation(), 0f);
             }
             for (int i = 0; i < Integer.parseInt(liftProp); i++) {
                 use();
@@ -437,7 +441,18 @@ public final class Main extends SimpleApplication {
             return;
         }
         movement.update(tpf);
-        scene.update(cam.getLocation());
+        scene.update(cam.getLocation(), tpf);
+        if (ALERT_TEST) {
+            if (!alertDone) {
+                scene.alertAll();
+                alertDone = true;
+            }
+            alertClock += tpf;
+            if (alertClock >= 1f) {
+                alertClock = 0;
+                System.out.println("Plus proche : " + scene.nearestEnemy());
+            }
+        }
         if (shot == null) {
             return;
         }

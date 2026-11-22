@@ -566,12 +566,118 @@ final class LevelScene {
         return true;
     }
 
+    /*
+     * Recherche de chemin. Le jeu d'origine utilise un graphe precalcule dans le Map
+     * (numero de zone par case, listes de points de passage : tables en +0x20 et +0x420 de
+     * la charge utile, lues en $58208), pas encore entierement decode. On obtient le meme
+     * resultat avec un champ de distances : parcours en largeur depuis la case du joueur a
+     * travers les cases ouvertes (portes comprises : les ennemis les ouvrent), recalcule au
+     * plus deux fois par seconde ; un ennemi qui ne voit pas le joueur le descend.
+     */
+    private final int[] flow = new int[LevelMap.WIDTH * LevelMap.HEIGHT];
+    private int flowFrom = -1;
+    private float flowAge;
+    static final float FLOW_REFRESH = 0.5f;
+
+    private void refreshFlow(int playerCell, float tpf) {
+        flowAge += tpf;
+        if (playerCell == flowFrom && flowAge < FLOW_REFRESH) {
+            return;
+        }
+        flowFrom = playerCell;
+        flowAge = 0;
+        java.util.Arrays.fill(flow, Integer.MAX_VALUE);
+        if (playerCell < 0 || playerCell >= flow.length) {
+            return;
+        }
+        int[] queue = new int[flow.length];
+        int head = 0;
+        int tail = 0;
+        flow[playerCell] = 0;
+        queue[tail++] = playerCell;
+        while (head < tail) {
+            int c = queue[head++];
+            int x = c % LevelMap.WIDTH;
+            int z = c / LevelMap.WIDTH;
+            int[] nb = {x > 0 ? c - 1 : -1, x < LevelMap.WIDTH - 1 ? c + 1 : -1,
+                z > 0 ? c - LevelMap.WIDTH : -1, z < LevelMap.HEIGHT - 1 ? c + LevelMap.WIDTH : -1};
+            for (int n : nb) {
+                if (n >= 0 && flow[n] == Integer.MAX_VALUE
+                        && !LevelMap.isSolid(level.map().wallCell(n % LevelMap.WIDTH, n / LevelMap.WIDTH))) {
+                    flow[n] = flow[c] + 1;
+                    queue[tail++] = n;
+                }
+            }
+        }
+    }
+
+    /**
+     * Direction a suivre depuis {@code from} pour se rapprocher du joueur par les couloirs :
+     * vers le centre de la case voisine la plus proche du joueur dans le champ de distances.
+     */
+    private Vector3f pathDirection(Vector3f from) {
+        int cx = (int) Math.floor(from.x);
+        int cz = (int) Math.floor(from.z);
+        int here = cz * LevelMap.WIDTH + cx;
+        if (here < 0 || here >= flow.length || flow[here] == Integer.MAX_VALUE) {
+            return null;
+        }
+        int best = here;
+        int[][] nb = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : nb) {
+            int nx = cx + d[0];
+            int nz = cz + d[1];
+            if (nx < 0 || nz < 0 || nx >= LevelMap.WIDTH || nz >= LevelMap.HEIGHT) {
+                continue;
+            }
+            int n = nz * LevelMap.WIDTH + nx;
+            if (flow[n] < flow[best]) {
+                best = n;
+            }
+        }
+        if (best == here) {
+            return null;
+        }
+        Vector3f target = new Vector3f(best % LevelMap.WIDTH + 0.5f, 0, best / LevelMap.WIDTH + 0.5f);
+        Vector3f dir = target.subtractLocal(from.x, 0, from.z);
+        return dir.lengthSquared() < 1e-6f ? null : dir.normalizeLocal();
+    }
+
     /** Case ou peut aller le centre d'un ennemi : ni pleine ni sous une porte fermee. */
     private boolean enemyCanStand(float x, float z) {
         int cx = (int) Math.floor(x);
         int cz = (int) Math.floor(z);
         return cx >= 0 && cz >= 0 && cx < LevelMap.WIDTH && cz < LevelMap.HEIGHT
                 && !LevelMap.isSolid(level.map().wallCell(cx, cz)) && !closedDoorAt(cz * LevelMap.WIDTH + cx);
+    }
+
+    /** Essais : alerte tous les ennemis. */
+    void alertAll() {
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e) {
+                e.alerted = true;
+            }
+        }
+    }
+
+    /** Essais : distance du joueur a l'ennemi vivant le plus proche, et a-t-il la vue ? */
+    String nearestEnemy() {
+        float best = Float.MAX_VALUE;
+        EnemyActor be = null;
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive()) {
+                float d = e.center.distance(player);
+                if (d < best) {
+                    best = d;
+                    be = e;
+                }
+            }
+        }
+        if (be == null) {
+            return "aucun ennemi vivant";
+        }
+        return String.format(java.util.Locale.ROOT, "ennemi %x a %.1f cases (%.1f, %.1f)%s", be.number, best,
+                be.center.x, be.center.z, lineOfSight(be.center, player) ? ", en vue" : "");
     }
 
     /** Un ennemi vivant occupe-t-il le point (x, z) a moins d'une case ? */
@@ -786,14 +892,20 @@ final class LevelScene {
                 return;
             }
             if (dist > 1.2f) {
-                // poursuite directe, en glissant le long des murs, sans traverser le joueur
+                // a vue : droit sur le joueur ; sinon le chemin par les couloirs (champ de
+                // distances), en glissant le long des murs
+                Vector3f move = sees ? dir : pathDirection(a.center);
+                if (move == null) {
+                    move = dir;
+                }
+                a.facing = move.clone();
                 float step = ENEMY_SPEED * tpf;
-                float nx = a.center.x + dir.x * step;
-                float nz = a.center.z + dir.z * step;
-                if (enemyCanStand(nx + Math.signum(dir.x) * 0.4f, a.center.z)) {
+                float nx = a.center.x + move.x * step;
+                float nz = a.center.z + move.z * step;
+                if (enemyCanStand(nx + Math.signum(move.x) * 0.4f, a.center.z)) {
                     a.center.x = nx;
                 }
-                if (enemyCanStand(a.center.x, nz + Math.signum(dir.z) * 0.4f)) {
+                if (enemyCanStand(a.center.x, nz + Math.signum(move.z) * 0.4f)) {
                     a.center.z = nz;
                 }
                 a.pivot.setLocalTranslation(a.center.x, 0, a.center.z);
@@ -1000,9 +1112,10 @@ final class LevelScene {
      * Fermeture automatique : une porte ouverte depuis {@link #DOOR_OPEN_SECONDS} se
      * referme si le joueur n'est pas dans sa zone (cases et voisines).
      */
-    void update(Vector3f playerPos) {
+    void update(Vector3f playerPos, float tpf) {
         player.set(playerPos.x, 0, playerPos.z);
         int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
+        refreshFlow(key, tpf);
         // manuel : « doors are not a problem to enemies » - un ennemi en chasse ouvre les
         // portes qu'il touche
         for (Target t : targets) {

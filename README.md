@@ -148,7 +148,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Fermeture automatique des portes avec leur son
 - [x] Premier combat : tir, ennemis touchés et tués (poses du jeu), objets destructibles
 - [x] Ennemis : poste, alerte au bruit, vue, poursuite, tir (dégâts lus dans leur fiche) ; santé du joueur
-- [ ] Arme en main (graphismes non trouvés), recherche de chemin par les zones, interface
+- [x] Recherche de chemin (champ de distances sur la grille ; le graphe d'origine reste à décoder)
+- [ ] Arme en main (graphismes non trouvés), objets à ramasser, interface
 
 ## Crédits
 
