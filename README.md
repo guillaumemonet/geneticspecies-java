@@ -94,12 +94,14 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format The Player 6.1 | pages et générique joués dans le moteur ; musique à faire |
-| `Winsiz*` | tables de projection précalculées pour chaque taille de vue | repéré |
+| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11) | armes en main affichées ; fiches d'armes et tables à décoder |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
 
-L'arme vue en main (visible sur les captures du manuel) n'a pas encore été trouvée : elle
-n'est ni dans les sprites (`Objects`, entièrement couvert par sa table), ni dans
-`Explode`, ni dans les fichiers ci-dessus, ni sous forme de sprite dans l'exécutable.
+L'arme vue en main n'est pas une image mais du code : chaque image est un sous-programme
+68000 (`move`/`movem` depuis les pixels vers la vue, une ligne par tour de `dbra`) que le
+jeu appelle par `jsr`. Le moteur n'émule pas le processeur : il lit ces huit instructions
+comme une liste de copies de pixels. Le joueur commence dans le corps donné par l'en-tête
+du niveau (+0x48) et tient l'arme de la fiche de ce corps (+0x4E).
 
 ### Vérifications
 
@@ -160,7 +162,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Ennemis : poste, alerte au bruit, vue, poursuite, tir (dégâts lus dans leur fiche) ; santé du joueur
 - [x] Recherche de chemin (champ de distances sur la grille ; le graphe d'origine reste à décoder)
 - [x] Objets à ramasser : soins, énergie, inventaire de 3 places (classe +0x22 de la fiche)
-- [ ] Arme en main (graphismes non trouvés), effet des objets d'inventaire, interface
+- [x] Arme en main : celle du corps incarné, images de repos et de tir ; touches 1 à 4 pour l'arme du corps ou un objet ramassé
+- [ ] Effet des objets d'inventaire (cartes d'accès), caractéristiques des armes, interface
 
 ## Crédits
 

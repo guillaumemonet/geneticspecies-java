@@ -442,6 +442,34 @@ class FormatsTest {
         ObjectFrames.Frame ring = ExecutableImages.ring(dir.resolve("GeneticSpecies.Exe"));
         assertTrue(ring != null && ring.image().width() > 60, "cercle de l'executable");
 
+        // armes en main : sprites compiles de Winsiz320, en bas de la vue 320x250
+        HandWeapons hands = HandWeapons.read(dir);
+        assertTrue(hands != null, "Winsiz");
+        assertEquals(320, hands.viewWidth());
+        int drawn = 0;
+        for (int item = 0; item < HandWeapons.ITEMS; item++) {
+            for (int f = 0; f < HandWeapons.FRAMES; f++) {
+                HandWeapons.Frame fr = hands.frame(item, f);
+                if (fr != null) {
+                    assertEquals(hands.viewHeight(), fr.top() + fr.image().height(), "arme " + item + " posee en bas");
+                    drawn++;
+                }
+            }
+        }
+        assertTrue(drawn >= 50, drawn + " images d'armes");
+        // corps de depart du niveau 01 : le soldat 0x980, arme 9 (pistolet)
+        LevelMap m01 = new LevelMap(GsFile.read(dir.resolve("Level01.Map")));
+        assertEquals(0x980, m01.playerBody());
+        ObjectFrames o01 = new ObjectFrames(GsFile.read(dir.resolve("Level01.Objects")));
+        int weapon = o01.enemyType(m01.playerBody()).word(0x4E);
+        assertEquals(9, weapon);
+        assertTrue(hands.has(weapon, 0));
+        for (String lv : java.util.List.of("01", "11", "21", "25", "38")) {
+            Level l = Level.load(dir, lv);
+            int w = l.objects().enemyType(l.map().playerBody()).word(0x4E);
+            assertTrue(hands.has(w, 0) && hands.has(w, 2), "niveau " + lv + " : arme " + w);
+        }
+
         // sequence de fin : 6 pages (la derniere « GAME OVER »), generique sur fond gris
         Path fe = Outro.locate(dir);
         assertTrue(fe != null, "LevelFE.Objects");
