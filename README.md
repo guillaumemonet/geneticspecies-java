@@ -93,7 +93,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; écrans de la station | ascenseurs complets, écrans à faire |
 | `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
-| `Levelfe.Objects` | écrans de la station (« FE »), images planaires de 640 pixels de large | repéré |
+| `Levelfe.Objects` | cinématique 640 × 256 : une image clé (8 plans non entrelacés + palette RGB de 768 octets) puis des images par différences | image clé décodée, différences à faire |
 | `Winsiz*` | tables de projection précalculées pour chaque taille de vue | repéré |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
 
