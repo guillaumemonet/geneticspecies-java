@@ -131,6 +131,6 @@ final class PlayerMovement implements ActionListener {
     }
 
     private boolean walkable(float x, float z) {
-        return scene.isWalkable((int) Math.floor(x), (int) Math.floor(z));
+        return scene.isWalkable((int) Math.floor(x), (int) Math.floor(z)) && !scene.enemyAt(x, z);
     }
 }

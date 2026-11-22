@@ -87,7 +87,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Map` | grille 256 × 128 des murs, zones et graphe de navigation, objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie |
 | `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes ; murs animés ; textures d'interrupteurs | complet |
 | `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31) : variantes par zone, animation | complet |
-| `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
+| `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) avec leur fiche (résistance, mort, dégâts) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
 | `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; écrans de la station | ascenseurs complets, écrans à faire |
@@ -147,7 +147,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son
 - [x] Premier combat : tir, ennemis touchés et tués (poses du jeu), objets destructibles
-- [ ] Arme en main (graphismes non trouvés), comportement des ennemis, santé, interface
+- [x] Ennemis : poste, alerte au bruit, vue, poursuite, tir (dégâts lus dans leur fiche) ; santé du joueur
+- [ ] Arme en main (graphismes non trouvés), recherche de chemin par les zones, interface
 
 ## Crédits
 
