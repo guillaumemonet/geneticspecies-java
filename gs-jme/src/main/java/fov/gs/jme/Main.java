@@ -15,6 +15,8 @@ import com.jme3.system.AppSettings;
 import com.jme3.util.BufferUtils;
 import fov.gs.data.GsFile;
 import fov.gs.data.Level;
+import fov.gs.data.LevelMap;
+import fov.gs.data.StageFile;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -69,6 +71,13 @@ public final class Main extends SimpleApplication {
     private FilterPostProcessor fpp;
     private PlayerMovement movement;
     private BitmapText hud;
+    private BitmapText liftText;
+    private StageFile stage;
+    private List<StageFile.Destination> liftMenu;
+    private int liftMenuLift = -1;
+    private int liftChoice;
+    /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
+    private static final float LIFT_RADIUS = 2.5f;
     private String gpu = "";
     private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
@@ -122,6 +131,10 @@ public final class Main extends SimpleApplication {
         hud = new BitmapText(guiFont);
         hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
         guiNode.attachChild(hud);
+        liftText = new BitmapText(guiFont);
+        liftText.setColor(ColorRGBA.Yellow);
+        liftText.setLocalTranslation(8, 60, 0);
+        guiNode.attachChild(liftText);
         if (shot != null) {
             // capture propre pour la documentation ; l'avertissement reste dans la console
             guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
@@ -142,18 +155,33 @@ public final class Main extends SimpleApplication {
         inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
         inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
+        inputManager.addMapping("Partir", new KeyTrigger(KeyInput.KEY_RETURN));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
             if (!pressed) {
                 return;
             }
             switch (name) {
                 case "Ouvrir" -> use();
+                case "Partir" -> takeLift();
                 case "NiveauSuivant" -> changeLevel(+1);
                 case "NiveauPrecedent" -> changeLevel(-1);
                 default -> {
                 }
             }
-        }, "Ouvrir", "NiveauSuivant", "NiveauPrecedent");
+        }, "Ouvrir", "Partir", "NiveauSuivant", "NiveauPrecedent");
+        // essai : prendre la k-ieme destination de l'ascenseur ou l'on se trouve
+        String liftProp = System.getProperty("gs.lift");
+        if (liftProp != null) {
+            // Espace ouvre d'abord la porte de la cabine si elle est fermee, puis le menu
+            for (int tries = 0; tries < 4 && liftMenu == null; tries++) {
+                use();
+                scene.update(cam.getLocation());
+            }
+            for (int i = 0; i < Integer.parseInt(liftProp); i++) {
+                use();
+            }
+            takeLift();
+        }
 
         // essai : enchainer N changements de niveau dans la meme fenetre
         for (int i = 0; i < Integer.getInteger("gs.cycle", 0); i++) {
@@ -169,6 +197,11 @@ public final class Main extends SimpleApplication {
 
     /** Construit la scene du niveau et place le joueur a son depart. */
     private void showLevel(Level lvl) {
+        showLevel(lvl, 0);
+    }
+
+    /** Construit la scene du niveau et place le joueur au point d'arrivee {@code arrival}. */
+    private void showLevel(Level lvl, int arrival) {
         if (sceneRoot != null) {
             rootNode.detachChild(sceneRoot);
         }
@@ -191,11 +224,22 @@ public final class Main extends SimpleApplication {
             fpp.addFilter(new ShadeFilter(lvl.map()));
             viewPort.addProcessor(fpp);
         }
-        cam.setLocation(scene.startPosition());
-        cam.setRotation(new Quaternion().fromAngles(0, scene.startYaw() * FastMath.DEG_TO_RAD, 0));
+        List<LevelMap.Start> arrivals = lvl.map().arrivals();
+        LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
+        cam.setLocation(new Vector3f(at.x() / (float) LevelMap.CELL_UNITS, LevelScene.EYE_HEIGHT,
+                at.z() / (float) LevelMap.CELL_UNITS));
+        cam.setRotation(new Quaternion().fromAngles(0,
+                LevelScene.yawDegrees(at.angle()) * FastMath.DEG_TO_RAD, 0));
         if (movement != null) {
             movement.setScene(scene);
         }
+        try {
+            stage = StageFile.forLevel(data, lvl.number());
+        } catch (IOException | RuntimeException e) {
+            stage = null;
+            System.err.println("Fichier d'etape illisible : " + e.getMessage());
+        }
+        closeLiftMenu();
         hud.setText("Genetic Species - niveau " + lvl.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / "
                 + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter\n" + gpu);
     }
@@ -210,10 +254,77 @@ public final class Main extends SimpleApplication {
         }
     }
 
-    /** Action : ouvrir une porte proche, sinon actionner l'interrupteur le plus proche. */
+    /**
+     * Action : ouvrir une porte proche, sinon actionner l'interrupteur le plus proche,
+     * sinon, dans une cabine d'ascenseur, ouvrir ou faire defiler le menu des destinations.
+     */
     private void use() {
-        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) == 0) {
-            scene.useSwitchNear(cam.getLocation(), SWITCH_REACH);
+        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) > 0
+                || scene.useSwitchNear(cam.getLocation(), SWITCH_REACH)) {
+            return;
+        }
+        int lift = liftHere();
+        if (lift < 0 || stage == null) {
+            return;
+        }
+        if (liftMenu == null || liftMenuLift != lift) {
+            List<StageFile.Destination> all = stage.destinations(Integer.parseInt(level.number(), 16), lift);
+            List<StageFile.Destination> others = new ArrayList<>();
+            for (StageFile.Destination d : all) {
+                if (!(d.levelName().equals(level.number()) && d.arrival() == lift)) {
+                    others.add(d);
+                }
+            }
+            if (others.isEmpty()) {
+                return;
+            }
+            liftMenu = others;
+            liftMenuLift = lift;
+            liftChoice = 0;
+        } else {
+            liftChoice = (liftChoice + 1) % liftMenu.size();
+        }
+        StageFile.Destination d = liftMenu.get(liftChoice);
+        liftText.setText("Ascenseur " + lift + " -> " + (d.isStation() ? "station (pas encore reproduite)"
+                : "niveau " + d.levelName() + ", ascenseur " + d.arrival())
+                + "   [Espace : destination suivante, Entree : partir]");
+    }
+
+    /** Index de l'ascenseur dont la cabine contient le joueur, -1 sinon. */
+    private int liftHere() {
+        List<LevelMap.Start> arrivals = level.map().arrivals();
+        for (int i = 0; i < arrivals.size(); i++) {
+            float dx = arrivals.get(i).x() / (float) LevelMap.CELL_UNITS - cam.getLocation().x;
+            float dz = arrivals.get(i).z() / (float) LevelMap.CELL_UNITS - cam.getLocation().z;
+            if (dx * dx + dz * dz <= LIFT_RADIUS * LIFT_RADIUS) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Part vers la destination choisie dans le menu de l'ascenseur. */
+    private void takeLift() {
+        if (liftMenu == null) {
+            return;
+        }
+        StageFile.Destination d = liftMenu.get(liftChoice);
+        if (d.isStation()) {
+            return;
+        }
+        try {
+            System.out.println("Ascenseur : niveau " + d.levelName() + ", arrivee " + d.arrival());
+            showLevel(Level.load(data, d.levelName()), d.arrival());
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Niveau " + d.levelName() + " illisible : " + e.getMessage());
+        }
+    }
+
+    private void closeLiftMenu() {
+        liftMenu = null;
+        liftMenuLift = -1;
+        if (liftText != null) {
+            liftText.setText("");
         }
     }
 

@@ -45,7 +45,8 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte ou actionner un interrupteur proche.
+Déplacements : ZQSD/WASD ou flèches, souris pour regarder. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
+d'ascenseur, choisir la destination (Entrée pour partir).
 F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
 Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
@@ -89,7 +90,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
-| `StageNN.langue` | écrans de la station : une étape par dizaine de niveaux (0x, 1x, 2x, 3x), une zone par niveau | structure repérée |
+| `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; écrans de la station | ascenseurs complets, écrans à faire |
 | `LevelNN.Explode`, `Winsiz*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
 
 ### Vérifications
@@ -120,6 +121,9 @@ sont couvertes par les tests sur les 19 niveaux :
 - **zones de sol** : les cases ouvertes marquées `0x80 + e` sont des lignes de déclencheurs
   qui changent le sol et le plafond ($54208) ; dans les zones ainsi délimitées, sol et
   plafond prennent la couleur des murs (cyan, orange…) ;
+- **ascenseurs** : les listes de destinations du fichier `Stage` de la dizaine du niveau
+  ($5BB84) forment un réseau cohérent : chaque liaison vise un niveau présent et un point
+  d'arrivée existant ;
 - **assombrissement** : la courbe distance → niveau est recalculée à l'identique de la boucle
   68000 ($5E626) ; la table d'ombrage multiplie chaque couleur par (1 − L/255).
 
@@ -137,7 +141,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Murs animés (ventilateurs…), ennemis infranchissables
 - [x] Interrupteurs muraux (bascule de texture et son)
 - [x] Changement de niveau dans le moteur (Page suivante / précédente)
-- [ ] Écran de la station (choix du niveau) et sortie par les ascenseurs
+- [x] Ascenseurs : menu des destinations, arrivée dans la bonne cabine du niveau visé
+- [ ] Écran de la station (destination « station » des ascenseurs)
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son

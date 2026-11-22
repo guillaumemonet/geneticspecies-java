@@ -315,8 +315,28 @@ public final class LevelMap {
     }
 
     public Start playerStart() {
+        return arrivals().get(0);
+    }
+
+    /**
+     * Points d'arrivee des ascenseurs du niveau : les quatre premiers enregistrements de
+     * l'en-tete, (angle, x * 64, z * 64), FFFF = absent. L'index est celui de l'ascenseur
+     * dans les listes de destinations ({@link StageFile}) ; le jeu le lit en $5E6EA. Le
+     * premier est le depart du joueur.
+     */
+    public List<Start> arrivals() {
         int o = pointer(HEADER);
-        return new Start(Bytes.u16(data, o + 2), Bytes.u16(data, o + 4), Bytes.u16(data, o));
+        List<Start> out = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            int r = o + 6 * i;
+            int x = Bytes.u16(data, r + 2);
+            int z = Bytes.u16(data, r + 4);
+            if (x == 0xFFFF || z == 0xFFFF) {
+                break;
+            }
+            out.add(new Start(x, z, Bytes.u16(data, r)));
+        }
+        return Collections.unmodifiableList(out);
     }
 
     public List<Enemy> enemies() {
