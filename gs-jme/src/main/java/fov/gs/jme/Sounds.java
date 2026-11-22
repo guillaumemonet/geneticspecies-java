@@ -41,6 +41,31 @@ final class Sounds {
         n.playInstance();
     }
 
+    /**
+     * Source d'ambiance a cette position (volume selon la distance, comme la routine $524A4
+     * du jeu), en boucle si l'en-tete du son l'indique ; null si le son n'existe pas.
+     */
+    AudioNode loop(int sound, Vector3f where) {
+        if (sound <= 0 || sound >= SampleBank.SOUNDS || !bank.exists(sound)) {
+            return null;
+        }
+        AudioNode n = create(sound);
+        // en-tete du son : les sons d'ambiance se designent eux-memes comme suite (boucle)
+        n.setLooping(bank.info(sound).loops());
+        n.setLocalTranslation(where);
+        n.updateGeometricState();
+        n.play();
+        return n;
+    }
+
+    /** Arrete et retire une source d'ambiance. */
+    void stop(AudioNode n) {
+        if (n != null) {
+            n.stop();
+            n.removeFromParent();
+        }
+    }
+
     private AudioNode create(int sound) {
         SampleBank.Sound info = bank.info(sound);
         byte[] pcm = bank.pcm(sound);

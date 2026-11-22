@@ -302,6 +302,9 @@ public final class Main extends SimpleApplication {
         if (sceneRoot != null) {
             rootNode.detachChild(sceneRoot);
         }
+        if (scene != null) {
+            scene.stopAllAmbient();
+        }
         if (fpp != null) {
             viewPort.removeProcessor(fpp);
             fpp = null;
@@ -534,6 +537,7 @@ public final class Main extends SimpleApplication {
             return;
         }
         closeLiftMenu();
+        scene.stopAllAmbient();
         rootNode.detachChild(sceneRoot);
         if (fpp != null) {
             viewPort.removeProcessor(fpp);
@@ -777,6 +781,16 @@ public final class Main extends SimpleApplication {
         @Override
         public void commandBody(int body, int order) {
             scene.commandBody(body, order);
+        }
+
+        @Override
+        public void startAmbient(int cell, int sound) {
+            scene.startAmbient(cell, sound);
+        }
+
+        @Override
+        public void stopAmbient(int cell) {
+            scene.stopAmbient(cell);
         }
 
         @Override

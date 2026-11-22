@@ -90,7 +90,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) avec leur fiche (résistance, mort, dégâts) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
-| `StageNN.langue` | réseau des ascenseurs (la destination `0xFE` termine la partie) ; **scripts des niveaux** (entrée 0x582 pour l'étape, 0x582 + unité du niveau) : blocs de conditions et d'actions exécutés à chaque image — portes verrouillées, cartes d'accès, corps requis, interrupteurs, minuteries, variables, ordres aux ennemis ; messages traduits (entrée 0x593 + n) | ascenseurs ; interpréteur de scripts (portes, cartes, corps, murs, messages, minuteries, variables, ordres aux ennemis) ; apparitions d'objets à faire |
+| `StageNN.langue` | réseau des ascenseurs (la destination `0xFE` termine la partie) ; **scripts des niveaux** (entrée 0x582 pour l'étape, 0x582 + unité du niveau) : blocs de conditions et d'actions exécutés à chaque image — portes verrouillées, cartes d'accès, corps requis, interrupteurs, minuteries, variables, ordres aux ennemis ; messages traduits (entrée 0x593 + n) | ascenseurs ; interpréteur de scripts (portes, cartes, corps, murs, messages, minuteries, variables, ordres aux ennemis, ambiances sonores) ; patrouilles et sauvegarde à faire |
 | `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
@@ -165,7 +165,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Arme en main : celle du corps incarné, images de repos et de tir ; touches 1 à 4 pour l'arme du corps ou un objet ramassé
 - [x] Scripts des niveaux : portes verrouillées, cartes d'accès (« objet en main » devant la porte), corps incarné, interrupteurs, briefings et messages (Entrée pour continuer), minuteries et variables
 - [x] Scripts : ordres aux ennemis (inactif, passif, garde qui tient sa position et tire à vue, attaque immédiate)
-- [ ] Scripts : apparition d'objets, sauvegarde, patrouilles ; caractéristiques des armes ; interface
+- [x] Scripts : sources sonores d'ambiance (action 21 : objets dynamiques 0xD80+ dont la table de sons 0xDA0 donne le son en boucle)
+- [ ] Scripts : sauvegarde, patrouilles, sons ponctuels ; caractéristiques des armes ; interface
 
 ## Crédits
 
