@@ -92,15 +92,24 @@ class FormatsTest {
     void niveauComplet() {
         int grids = LevelMap.WIDTH * LevelMap.HEIGHT * 2;
         int header = 2 * grids;
-        int objects = header + 0x40;
+        int objects = header + 0x80;
         int palette = objects + 0x40;
+        int enemies = palette + Palette.BYTES;
         int[] table = empty(8);
         table[0] = 0;
         table[1] = header;
         table[2] = objects;
         table[3] = palette;
+        table[4] = enemies;
         table[5] = grids + 2;
-        byte[] data = new byte[palette + Palette.BYTES];
+        byte[] data = new byte[enemies + 2 + 6];
+        // depart : angle 384, x = 104 * 64, z = 4 * 64 ; periode du plafond 6
+        byte[] start = {0x01, (byte) 0x80, 0x1A, 0x00, 0x01, 0x00};
+        System.arraycopy(start, 0, data, header, start.length);
+        data[header + 0x61] = 6;
+        // un ennemi : type 0x980, rangee 0x10, colonne 0x68, angle 768
+        byte[] en = {0, 1, 0x09, (byte) 0x80, 0x10, 0x68, 0x03, 0x00};
+        System.arraycopy(en, 0, data, enemies, en.length);
         // cellule (x=3, y=2) : mur visible, bande 0x1D
         int cell = 2 * (2 * LevelMap.WIDTH + 3);
         data[cell] = (byte) 0xDA;
@@ -118,7 +127,9 @@ class FormatsTest {
         LevelMap map = new LevelMap(GsFile.parse(gsFile("Level01 Map", table, data), "test"));
         assertEquals(0x123456, map.palette().rgb(7));
         int c = map.wallCell(3, 2);
-        assertTrue(LevelMap.isTexturedWall(c));
+        assertTrue(LevelMap.isSolid(c));
+        assertTrue(map.isVisibleWall(3, 2));       // touche des cases ouvertes
+        assertFalse(map.isVisibleWall(4, 2));      // case ouverte
         assertEquals(0x1D, LevelMap.wallStrip(c));
         assertFalse(LevelMap.isSolid(map.wallCell(4, 2)));
         assertEquals(0x70, map.auxCell(3, 2));
@@ -126,6 +137,10 @@ class FormatsTest {
         assertEquals("01", map.borrowedLevel(LevelMap.Borrowed.WALLS));
         assertEquals(List.of(new LevelMap.Placement(5, 6, 0x33, -1), new LevelMap.Placement(1, 2, 0x0D12, 0x00010004)),
                 map.placements());
+        assertEquals(new LevelMap.Start(104 * 64, 4 * 64, 384), map.playerStart());
+        assertEquals(List.of(new LevelMap.Enemy(0x980, 0x10, 0x68, 768)), map.enemies());
+        assertEquals(0, map.floorAnimationPeriod());
+        assertEquals(6, map.ceilingAnimationPeriod());
     }
 
     @Test
@@ -146,6 +161,33 @@ class FormatsTest {
     }
 
     @Test
+    void tablesDeMelange() {
+        int[] table = empty(16);
+        table[1] = 0;
+        table[2] = AlphaTables.TABLE;
+        byte[] data = new byte[2 * AlphaTables.TABLE];
+        for (int s = 0; s < 256; s++) {
+            for (int d = 0; d < 256; d++) {
+                data[s * 256 + d] = (byte) d;                        // table 1 : decor intact
+                data[AlphaTables.TABLE + s * 256 + d] = (byte) 255;  // table 2 : toujours l'index 255
+            }
+        }
+        // palette : rampe de gris
+        byte[] pal = new byte[Palette.BYTES];
+        for (int i = 0; i < 256; i++) {
+            putLong(pal, 4 * i, i << 16 | i << 8 | i);
+        }
+        Palette p = Palette.read0rgb(pal, 0);
+        AlphaTables at = new AlphaTables(GsFile.parse(gsFile("Level01 Alpha", table, data), "test"));
+        assertFalse(at.exists(0));
+        assertEquals(0, at.fit(1, 7, p).alpha());
+        AlphaTables.Blend b = at.fit(2, 7, p);
+        assertEquals(255, b.alpha());
+        assertEquals(0xFFFFFF, b.rgb());
+        assertEquals(255, at.apply(2, 3, 4));
+    }
+
+    @Test
     void bandeHorsFichierRefusee() {
         int[] table = new int[258];
         table[0] = 0x10;
@@ -156,18 +198,25 @@ class FormatsTest {
     @Test
     void solsLusDansLAtlas() {
         int[] table = empty(32);
-        int[] q = {0x18000, 0x10000, 0x10080, 0x10000}; // entree 2, second bloc
-        System.arraycopy(q, 0, table, 8, 4);
-        byte[] data = new byte[2 * 256 * 256];
-        data[0x10080 + 3 * 256 + 4] = 9; // haut-droit, x=4 y=3
-        GsFile file = GsFile.parse(gsFile("Level01 Floors", table, data), "test");
-        FloorTextures fl = new FloorTextures(file);
-        assertFalse(fl.exists(0));
-        assertTrue(fl.exists(2));
-        assertEquals(file.dataBase() + 0x10000, fl.blockOffset(2));
-        assertEquals(9, fl.texture(2).index(128 + 4, 3));
-        assertEquals(9, fl.quadrant(2, 2).index(4, 3));
-        assertEquals(0, fl.quadrant(2, 1).index(4, 3));
+        // sol : bloc 0 puis bloc 2 (pointeurs au milieu des blocs) ; plafond : bloc 1
+        table[0] = 0x8000;
+        table[4] = 0x28000;
+        table[16] = 0x18000;
+        byte[] data = new byte[3 * 256 * 256];
+        data[3 * 256 + 4] = 7;              // bloc 0, x=4 y=3
+        data[0x10000 + 5] = 8;              // bloc 1, x=5 y=0
+        data[0x20000 + 256 + 1] = 9;        // bloc 2, x=1 y=1
+        FloorTextures fl = new FloorTextures(GsFile.parse(gsFile("Level01 Floors", table, data), "test"));
+        assertEquals(2, fl.floorFrames().size());
+        assertEquals(7, fl.floorFrames().get(0).index(4, 3));
+        assertEquals(9, fl.floorFrames().get(1).index(1, 1));
+        assertEquals(1, fl.ceilingFrames().size());
+        assertEquals(8, fl.ceilingFrames().get(0).index(5, 0));
+        assertEquals(3, fl.allBlocks().size());
+
+        table[0] = 0x8040; // pas un milieu de bloc
+        assertThrows(GsFormatException.class,
+                () -> new FloorTextures(GsFile.parse(gsFile("Level01 Floors", table, data), "test")));
     }
 
     @Test
@@ -266,6 +315,43 @@ class FormatsTest {
                         p + " : depart " + s);
             }
         }
+
+        // Sur tous les niveaux : sol et plafond lisibles, plages d'animation des objets places
+        // pointant sur des images visibles
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "Level[0-9][0-9].Map")) {
+            for (Path p : ds) {
+                Level level = Level.load(dir, p.getFileName().toString().substring(5, 7));
+                assertFalse(level.floors().floorFrames().isEmpty());
+                assertFalse(level.floors().ceilingFrames().isEmpty());
+                ObjectFrames of = level.objects();
+                for (LevelMap.Placement o : level.map().placements()) {
+                    if (o.type() > 0xFF || !of.visible(o.type())) {
+                        continue;
+                    }
+                    ObjectFrames.ObjectType t = of.objectType(o.type());
+                    assertEquals(o.type(), t.number(), p + " : numero du descripteur");
+                    if (t.hasIdleAnimation()) {
+                        // une image vide dans une animation = objet eteint (clignotement)
+                        for (int f = t.idleFirst(); f <= t.idleLast(); f++) {
+                            assertTrue(of.exists(f), p + " : type " + Integer.toHexString(o.type()) + " image " + f);
+                        }
+                    }
+                }
+                for (LevelMap.Enemy e : level.map().enemies()) {
+                    for (int d = 0; d < ObjectFrames.DIRECTIONS; d++) {
+                        assertTrue(of.visible(e.type() + d), p + " : ennemi " + Integer.toHexString(e.type()));
+                    }
+                }
+            }
+        }
+
+        // Halo des lampes du niveau 01 (image 0x35, table 8) : le coeur (index 143) eclaire
+        // vers le blanc opaque, le bord (index 128) est presque transparent
+        Level l01 = Level.load(dir, "01");
+        assertEquals(8, l01.objects().frame(0x35).flags() & 0xFF);
+        AlphaTables.Blend core = l01.alpha().fit(8, 143, l01.palette());
+        assertTrue(core.alpha() > 240 && (core.rgb() & 0xFF) > 240 && (core.rgb() >> 16) > 240, core.toString());
+        assertTrue(l01.alpha().fit(8, 128, l01.palette()).alpha() < 40);
 
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());

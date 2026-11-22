@@ -1,84 +1,107 @@
 package fov.gs.data;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
+
 /**
- * Fichier {@code LevelNN.Floors} : textures de sol et de plafond.
+ * Fichier {@code LevelNN.Floors} : textures de sol et de plafond, 256 x 256 en 8 bits.
  *
- * <p>Table de 32 pointeurs (voir {@link GsFile}) = 8 entrees de 4, puis un atlas de
- * 256 pixels de large, range ligne par ligne, par blocs de 256 x 256.
+ * <p>Table de 32 pointeurs (voir {@link GsFile}), puis un atlas de 256 pixels de large,
+ * range ligne par ligne, par blocs de 256 x 256 (64 Ko). D'apres le code du jeu :
+ * <pre>
+ *  entrees  0..15  sol      : images d'animation aux entrees 0, 4, 8, 12 ($531FA)
+ *  entrees 16..31  plafond  : images d'animation aux entrees 16, 20, 24, 28 ($53234)
+ * </pre>
+ * Un minuteur fait avancer l'index de 4 en 4 (modulo 16) quand la periode lue dans
+ * l'en-tete du niveau est non nulle ({@link LevelMap#floorAnimationPeriod()}).
  *
- * <p>Chaque entree designe un bloc de 256 x 256 qui se raccorde sur ses bords. Ses quatre
- * pointeurs visent des quadrants de 128 x 128 de ce bloc, toujours dans l'ordre
- * bas-gauche, haut-gauche, haut-droit, haut-gauche. Ce n'est pas une animation (les
- * quatre images d'une entree se ressemblent ; les variantes allumee/eteinte d'un meme
- * motif sont des entrees distinctes). Le role exact des quadrants - choix selon la
- * parite de la case, sans doute - reste a confirmer dans le code d'origine.
+ * <p>Chaque pointeur vise le <em>milieu</em> d'un bloc (+0x8000) : le moteur indexe la
+ * texture par un deplacement signe de 16 bits, couvrant ainsi le bloc entier. Les
+ * entrees intermediaires (1, 2, 3, 5...) ne sont pas lues par ce code.
  */
 public final class FloorTextures {
 
-    public static final int ENTRIES = 8;
-    public static final int QUADRANTS = 4;
-    public static final int QUADRANT = 128;
+    public static final int ENTRIES = 32;
+    public static final int FRAMES = 4;
     public static final int SIZE = 256;
+    public static final int BLOCK = SIZE * SIZE;
+    private static final int FLOOR = 0;
+    private static final int CEILING = 16;
 
+    private final GsFile file;
     private final byte[] data;
-    private final int[][] offsets = new int[ENTRIES][QUADRANTS];
-    private final String origin;
 
     public FloorTextures(GsFile file) {
+        this.file = file;
         this.data = file.payload();
-        this.origin = file.name();
-        if (file.tableEntries() != ENTRIES * QUADRANTS) {
-            throw new GsFormatException(origin + " : " + file.tableEntries() + " entrees, 32 attendues");
+        if (file.tableEntries() != ENTRIES) {
+            throw new GsFormatException(file.name() + " : " + file.tableEntries() + " entrees, 32 attendues");
         }
-        for (int e = 0; e < ENTRIES; e++) {
-            for (int q = 0; q < QUADRANTS; q++) {
-                int o = file.pointer(e * QUADRANTS + q);
-                if (o != -1) {
-                    Bytes.require(data, o, (QUADRANT - 1) * SIZE + QUADRANT, origin + " entree " + e);
+        for (int first : new int[]{FLOOR, CEILING}) {
+            for (int f = 0; f < FRAMES; f++) {
+                int b = blockOf(first + 4 * f);
+                if (b != -1) {
+                    Bytes.require(data, b, BLOCK, file.name() + " image " + f);
                 }
-                offsets[e][q] = o;
-            }
-        }
-        for (int e = 0; e < ENTRIES; e++) {
-            if (exists(e)) {
-                Bytes.require(data, blockOffset(e), SIZE * SIZE, origin + " bloc de l'entree " + e);
             }
         }
     }
 
-    public boolean exists(int entry) {
-        return offsets[entry][0] != -1;
+    /** Debut du bloc vise par l'entree, -1 si l'entree est nulle. */
+    private int blockOf(int entry) {
+        int raw = file.rawEntry(entry);
+        if (raw == -1) {
+            return -1;
+        }
+        if ((raw & 0xFFFF) != 0x8000) {
+            throw new GsFormatException(file.name() + " : entree " + entry + " = 0x" + Integer.toHexString(raw)
+                    + ", milieu de bloc attendu");
+        }
+        return file.dataBase() + raw - 0x8000;
     }
 
-    /** Debut, dans la charge utile, du bloc 256 x 256 de l'entree (son quadrant haut-gauche). */
-    public int blockOffset(int entry) {
-        int min = Integer.MAX_VALUE;
-        for (int o : offsets[entry]) {
-            min = Math.min(min, o);
-        }
-        return min;
+    /** Images du sol, dans l'ordre de l'animation (une seule si le sol est fixe). */
+    public List<IndexedImage> floorFrames() {
+        return frames(FLOOR);
     }
 
-    /** La texture complete de l'entree, 256 x 256. */
-    public IndexedImage texture(int entry) {
-        if (!exists(entry)) {
-            throw new IllegalArgumentException(origin + " : entree " + entry + " vide");
+    /** Images du plafond, dans l'ordre de l'animation. */
+    public List<IndexedImage> ceilingFrames() {
+        return frames(CEILING);
+    }
+
+    private List<IndexedImage> frames(int first) {
+        List<IndexedImage> out = new ArrayList<>();
+        for (int f = 0; f < FRAMES; f++) {
+            int b = blockOf(first + 4 * f);
+            if (b == -1) {
+                break;
+            }
+            out.add(block(b));
         }
-        byte[] px = new byte[SIZE * SIZE];
-        System.arraycopy(data, blockOffset(entry), px, 0, px.length);
+        if (out.isEmpty()) {
+            throw new GsFormatException(file.name() + " : aucune image en entree " + first);
+        }
+        return out;
+    }
+
+    /** Tous les blocs de l'atlas, y compris ceux que le niveau n'utilise qu'en cours de jeu. */
+    public List<IndexedImage> allBlocks() {
+        TreeSet<Integer> starts = new TreeSet<>();
+        for (int b = file.dataBase(); b + BLOCK <= data.length; b += BLOCK) {
+            starts.add(b);
+        }
+        List<IndexedImage> out = new ArrayList<>();
+        for (int b : starts) {
+            out.add(block(b));
+        }
+        return out;
+    }
+
+    private IndexedImage block(int start) {
+        byte[] px = new byte[BLOCK];
+        System.arraycopy(data, start, px, 0, BLOCK);
         return new IndexedImage(SIZE, SIZE, px);
-    }
-
-    /** Un quadrant 128 x 128 de l'entree, tel que la table le designe. */
-    public IndexedImage quadrant(int entry, int q) {
-        int o = offsets[entry][q];
-        if (o == -1) {
-            throw new IllegalArgumentException(origin + " : entree " + entry + " vide");
-        }
-        byte[] px = new byte[QUADRANT * QUADRANT];
-        for (int y = 0; y < QUADRANT; y++) {
-            System.arraycopy(data, o + y * SIZE, px, y * QUADRANT, QUADRANT);
-        }
-        return new IndexedImage(QUADRANT, QUADRANT, px);
     }
 }

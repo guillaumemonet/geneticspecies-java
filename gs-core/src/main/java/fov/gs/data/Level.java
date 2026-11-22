@@ -21,9 +21,10 @@ public final class Level {
     private final FloorTextures floors;
     private final ObjectFrames objects;
     private final SampleBank samples;
+    private final AlphaTables alpha;
 
     private Level(String number, LevelMap map, WallTextures walls, FloorTextures floors, ObjectFrames objects,
-            SampleBank samples) {
+            SampleBank samples, AlphaTables alpha) {
         this.number = number;
         this.map = map;
         this.palette = map.palette();
@@ -31,6 +32,7 @@ public final class Level {
         this.floors = floors;
         this.objects = objects;
         this.samples = samples;
+        this.alpha = alpha;
     }
 
     /**
@@ -48,7 +50,8 @@ public final class Level {
                 new WallTextures(borrowed(dataDir, map, LevelMap.Borrowed.WALLS, "Walls")),
                 new FloorTextures(borrowed(dataDir, map, LevelMap.Borrowed.FLOORS, "Floors")),
                 new ObjectFrames(borrowed(dataDir, map, LevelMap.Borrowed.OBJECTS, "Objects")),
-                new SampleBank(borrowed(dataDir, map, LevelMap.Borrowed.SAMPLES, "Samples")));
+                new SampleBank(borrowed(dataDir, map, LevelMap.Borrowed.SAMPLES, "Samples")),
+                new AlphaTables(borrowed(dataDir, map, LevelMap.Borrowed.ALPHA, "Alpha")));
     }
 
     private static GsFile borrowed(Path dir, LevelMap map, LevelMap.Borrowed kind, String ext) throws IOException {
@@ -86,5 +89,9 @@ public final class Level {
 
     public SampleBank samples() {
         return samples;
+    }
+
+    public AlphaTables alpha() {
+        return alpha;
     }
 }

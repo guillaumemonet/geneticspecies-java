@@ -33,8 +33,9 @@ import java.util.List;
  *
  * Mot de la grille des murs, d'apres les donnees (les 19 niveaux) :
  * <pre>
- *  bit 15        cellule pleine (D8xx : roche jamais vue, DAxx : mur visible)
- *  bit  9 (0200) face texturee sur les murs ; sens inconnu sur les cases ouvertes
+ *  bit 15        cellule pleine ; ses faces tournees vers une case ouverte sont des murs
+ *  bit  9 (0200) sens inconnu (present sur une partie des murs et des cases ouvertes ;
+ *                n'indique PAS si un mur est visible : 105 murs du niveau 01 ne l'ont pas)
  *  bit 11 (0800) case bloquee : marge de collision le long des murs ; le code pose ce
  *                bit autour des gros objets ($54D00)
  *  octet bas     sur un mur : numero de bande de LevelNN.Walls (0-255) ; les bandes se
@@ -85,7 +86,7 @@ public final class LevelMap {
         }
         Bytes.require(data, pointer(WALL_GRID), WIDTH * HEIGHT * 2, file.name() + " grille des murs");
         Bytes.require(data, auxBase(), WIDTH * HEIGHT * 2, file.name() + " seconde grille");
-        Bytes.require(data, pointer(HEADER), BORROW_OFFSET + 12, file.name() + " en-tete du niveau");
+        Bytes.require(data, pointer(HEADER), 0x78, file.name() + " en-tete du niveau");
     }
 
     private int pointer(int i) {
@@ -121,9 +122,20 @@ public final class LevelMap {
         return (cell & 0x8000) != 0;
     }
 
-    /** Mur visible portant une bande de texture. */
-    public static boolean isTexturedWall(int cell) {
-        return isSolid(cell) && (cell & 0x0200) != 0;
+    /** Vrai si la cellule (x, y) est pleine et touche au moins une case ouverte : un mur vu. */
+    public boolean isVisibleWall(int x, int y) {
+        if (!isSolid(wallCell(x, y))) {
+            return false;
+        }
+        int[][] dirs = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+        for (int[] d : dirs) {
+            int nx = x + d[0];
+            int ny = y + d[1];
+            if (nx >= 0 && ny >= 0 && nx < WIDTH && ny < HEIGHT && !isSolid(wallCell(nx, ny))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isBlocked(int cell) {
@@ -139,6 +151,19 @@ public final class LevelMap {
     public String borrowedLevel(Borrowed kind) {
         int o = pointer(HEADER) + BORROW_OFFSET + 2 * kind.ordinal();
         return new String(data, o, 2, StandardCharsets.US_ASCII);
+    }
+
+    /**
+     * Periode d'animation du sol (WORD +0x54 de l'en-tete, lu en $5E3F8), en ticks du
+     * minuteur du jeu ; 0 = sol fixe.
+     */
+    public int floorAnimationPeriod() {
+        return Bytes.u16(data, pointer(HEADER) + 0x54);
+    }
+
+    /** Periode d'animation du plafond (WORD +0x60, lu en $5E428) ; 0 = plafond fixe. */
+    public int ceilingAnimationPeriod() {
+        return Bytes.u16(data, pointer(HEADER) + 0x60);
     }
 
     public Start playerStart() {
