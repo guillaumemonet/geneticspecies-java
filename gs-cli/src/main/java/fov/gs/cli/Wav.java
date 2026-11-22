@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Ecriture d'un WAV PCM 8 bits mono. */
+/** Ecriture de fichiers WAV PCM. */
 final class Wav {
 
     private Wav() {
@@ -32,6 +32,27 @@ final class Wav {
         }
         if (pad != 0) {
             out.write(0x80);
+        }
+        Files.write(file, out.toByteArray());
+    }
+
+    /** WAV PCM 16 bits stereo, echantillons entrelaces (gauche, droite). */
+    static void write16Stereo(Path file, short[] pcm, int rate) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(44 + 2 * pcm.length);
+        out.writeBytes("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        le32(out, 36 + 2 * pcm.length);
+        out.writeBytes("WAVEfmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        le32(out, 16);
+        le16(out, 1);
+        le16(out, 2);
+        le32(out, rate);
+        le32(out, rate * 4);
+        le16(out, 4);
+        le16(out, 16);
+        out.writeBytes("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        le32(out, 2 * pcm.length);
+        for (short v : pcm) {
+            le16(out, v);
         }
         Files.write(file, out.toByteArray());
     }

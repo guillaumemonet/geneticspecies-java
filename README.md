@@ -65,7 +65,7 @@ Paramètres Windows → Système → Affichage → Graphiques → ajouter `java.
 |-----------|------|
 | `gs-core` | Décodage des formats, en Java pur et sans dépendance. Point d'entrée : `Level.load(dossier, "01")` |
 | `gs-jme`  | Rendu jMonkeyEngine : conversion en mémoire vers des `Texture2D`, maillage des murs, sprites |
-| `gs-cli`  | Outils de vérification : `probe` (inventaire des fichiers) et `extract` (PNG/WAV pour contrôle visuel, à garder hors du dépôt) |
+| `gs-cli`  | Outils de vérification : `probe` (inventaire des fichiers), `extract` (PNG/WAV pour contrôle visuel, à garder hors du dépôt) et `music` (musique de fin en WAV) |
 
 ```
 ./gradlew test -Dgs.data=../sources/Genetics/GeneticSpecies   # tests, dont ceux sur les vrais fichiers
@@ -93,7 +93,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; la destination `0xFE` termine la partie | ascenseurs complets, autres entrées à identifier |
 | `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
-| `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format The Player 6.1 | pages et générique joués dans le moteur ; musique à faire |
+| `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
 | `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11) | armes en main affichées ; fiches d'armes et tables à décoder |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
 
@@ -154,7 +154,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Interrupteurs muraux (bascule de texture et son)
 - [x] Changement de niveau dans le moteur (Page suivante / précédente)
 - [x] Ascenseurs : menu des destinations, arrivée dans la bonne cabine du niveau visé
-- [x] Fin de la partie (destination `0xFE` des ascenseurs) : pages de fin en fondu et générique défilant, comme `LevelFE.Map`
+- [x] Fin de la partie (destination `0xFE` des ascenseurs) : pages de fin en fondu et générique défilant, comme `LevelFE.Map` ; musique « gs-game over » jouée par un lecteur TP3 en Java (`gradle cli --args="music <dossier> fin.wav"` pour l'écouter seule)
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son
