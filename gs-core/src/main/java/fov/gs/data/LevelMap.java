@@ -201,6 +201,15 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x54);
     }
 
+    /**
+     * Corps du joueur au depart (WORD +0x48 de l'en-tete, $5E376) : le joueur incarne
+     * l'ennemi dont les images commencent a {@code 0x900 + (n - 1) * 0x40} ; son arme est le
+     * WORD +0x4E de la fiche de cet ennemi. Le jeu garde le corps d'un niveau a l'autre.
+     */
+    public int playerBody() {
+        return 0x900 + (Bytes.u16(data, pointer(HEADER) + 0x48) - 1) * 0x40;
+    }
+
     /** Periode d'animation du plafond (WORD +0x60, lu en $5E428) ; 0 = plafond fixe. */
     public int ceilingAnimationPeriod() {
         return Bytes.u16(data, pointer(HEADER) + 0x60);

@@ -92,6 +92,11 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    private HandWeaponView weaponView;
+    /** Arme du corps incarne (objet d'inventaire 0-31), -1 = a lire dans le niveau. */
+    private int bodyWeapon = -1;
+    /** Emplacement choisi : 0 = arme du corps, 1 a 3 = inventaire (touches 1 a 4). */
+    private int selected;
     private String gpu = "";
     private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
@@ -153,9 +158,16 @@ public final class Main extends SimpleApplication {
         healthText.setColor(ColorRGBA.Green);
         healthText.setLocalTranslation(8, 30, 0);
         guiNode.attachChild(healthText);
-        if (shot != null) {
-            // capture propre pour la documentation ; l'avertissement reste dans la console
-            guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        try {
+            fov.gs.data.HandWeapons hands = fov.gs.data.HandWeapons.read(data);
+            if (hands != null) {
+                weaponView = new HandWeaponView(hands, assetManager, cam.getWidth(), cam.getHeight());
+                guiNode.attachChild(weaponView.node());
+            } else {
+                System.err.println("Fichiers Winsiz absents : pas d'arme en main");
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Armes en main illisibles : " + e.getMessage());
         }
 
         showLevel(level);
@@ -174,6 +186,16 @@ public final class Main extends SimpleApplication {
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
         inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
         inputManager.addMapping("Partir", new KeyTrigger(KeyInput.KEY_RETURN));
+        int[] slotKeys = {KeyInput.KEY_1, KeyInput.KEY_2, KeyInput.KEY_3, KeyInput.KEY_4};
+        for (int i = 0; i < slotKeys.length; i++) {
+            final int slot = i;
+            inputManager.addMapping("Emplacement" + i, new KeyTrigger(slotKeys[i]));
+            inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+                if (pressed && outro == null) {
+                    select(slot);
+                }
+            }, "Emplacement" + i);
+        }
         inputManager.addMapping("Tirer", new com.jme3.input.controls.MouseButtonTrigger(
                 com.jme3.input.MouseInput.BUTTON_LEFT), new KeyTrigger(KeyInput.KEY_LCONTROL));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
@@ -241,6 +263,9 @@ public final class Main extends SimpleApplication {
         if (Boolean.getBoolean("gs.use")) {
             System.out.println("Interrupteur actionne au depart : " + scene.useSwitchNear(cam.getLocation(), SWITCH_REACH));
         }
+        if (shot != null && outro == null) {
+            hideTextForShot();
+        }
     }
 
     /** Construit la scene du niveau et place le joueur a son depart. */
@@ -285,6 +310,10 @@ public final class Main extends SimpleApplication {
         respawnT = -1;
         scene.setPlayerHit(this::playerHit);
         scene.setPickupHandler(this::take);
+        if (bodyWeapon < 0) {
+            bodyWeapon = startWeapon(lvl);
+        }
+        equip();
         updateHealth();
         try {
             stage = StageFile.forLevel(data, lvl.number());
@@ -298,6 +327,7 @@ public final class Main extends SimpleApplication {
     }
 
     private void changeLevel(int step) {
+        bodyWeapon = -1;
         int i = levels.indexOf(level.number());
         String next = levels.get(Math.floorMod(i + step, levels.size()));
         try {
@@ -362,8 +392,12 @@ public final class Main extends SimpleApplication {
         for (int t : inventory) {
             inv.append(inv.isEmpty() ? "" : ", ").append(String.format(Locale.ROOT, "objet %02X", t));
         }
-        healthText.setText("Sante : " + health + "   Energie : " + energy + "   Inventaire (" + inventory.size()
-                + "/" + INVENTORY_SLOTS + ") : " + (inv.isEmpty() ? "vide" : inv));
+        String hand = selected == 0 ? "arme du corps (objet " + bodyWeapon + ")"
+                : selected <= inventory.size() ? String.format(Locale.ROOT, "objet %02X", inventory.get(selected - 1))
+                : "rien";
+        healthText.setText("Sante : " + health + "   Energie : " + energy + "   En main [" + (selected + 1) + "] : "
+                + hand + "   Inventaire (" + inventory.size() + "/" + INVENTORY_SLOTS + ") : "
+                + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
         healthText.setColor(health > 30 ? ColorRGBA.Green : ColorRGBA.Orange);
     }
 
@@ -396,8 +430,11 @@ public final class Main extends SimpleApplication {
 
     /** Tir droit devant (les degats et le son de l'arme du joueur restent a decoder). */
     private void fire() {
-        if (respawnT >= 0) {
+        if (respawnT >= 0 || outro != null || weaponView != null && !weaponView.armed()) {
             return;
+        }
+        if (weaponView != null) {
+            weaponView.fire();
         }
         LevelScene.Shot s = scene.shoot(cam.getLocation(), cam.getDirection());
         System.out.printf(Locale.ROOT, "Tir : %s a %.1f cases%s%n", s.what(), s.distance(),
@@ -463,7 +500,6 @@ public final class Main extends SimpleApplication {
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
             child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
         }
-        guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
         setDisplayFps(false);
         outro = new OutroPlayer(o, assetManager, cam.getWidth(), cam.getHeight(), this::endOutro);
         guiNode.attachChild(outro.node());
@@ -481,14 +517,60 @@ public final class Main extends SimpleApplication {
             child.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
         }
         if (shot != null) {
-            guiNode.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            hideTextForShot();
         }
         inventory.clear();
         energy = 0;
+        bodyWeapon = -1;
+        selected = 0;
         try {
             showLevel(Level.load(data, levels.get(0)));
         } catch (IOException | RuntimeException e) {
             System.err.println("Nouvelle partie impossible : " + e.getMessage());
+        }
+    }
+
+    /** Arme du corps de depart du niveau (fiche de l'ennemi incarne, WORD +0x4E). */
+    private static int startWeapon(Level lvl) {
+        try {
+            return lvl.objects().enemyType(lvl.map().playerBody()).word(0x4E);
+        } catch (RuntimeException e) {
+            System.err.println("Corps du joueur illisible : " + e.getMessage());
+            return -1;
+        }
+    }
+
+    /** Choisit l'emplacement : 0 = arme du corps, 1 a 3 = objets ramasses. */
+    private void select(int slot) {
+        if (slot > inventory.size()) {
+            return;
+        }
+        selected = slot;
+        equip();
+        updateHealth();
+    }
+
+    /** Met en main l'objet de l'emplacement choisi (objet 0xE0 + n -> arme n). */
+    private void equip() {
+        if (weaponView == null) {
+            return;
+        }
+        int item = -1;
+        if (selected == 0) {
+            item = bodyWeapon;
+        } else if (selected <= inventory.size()) {
+            item = inventory.get(selected - 1) - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT;
+        }
+        weaponView.show(item, level.palette());
+    }
+
+    /** Captures de documentation : textes caches, arme visible. */
+    private void hideTextForShot() {
+        setDisplayFps(false);
+        for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
+            if (weaponView == null || child != weaponView.node()) {
+                child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            }
         }
     }
 
@@ -557,6 +639,9 @@ public final class Main extends SimpleApplication {
         }
         movement.update(tpf);
         scene.update(cam.getLocation(), tpf);
+        if (weaponView != null) {
+            weaponView.update(tpf);
+        }
         if (ALERT_TEST) {
             if (!alertDone) {
                 scene.alertAll();
