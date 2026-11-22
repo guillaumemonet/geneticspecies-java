@@ -91,7 +91,15 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
 | `StageNN.langue` | réseau des ascenseurs (destinations de chaque cabine) ; écrans de la station | ascenseurs complets, écrans à faire |
-| `LevelNN.Explode`, `Winsiz*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
+| `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
+| `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
+| `Levelfe.Objects` | écrans de la station (« FE »), images planaires de 640 pixels de large | repéré |
+| `Winsiz*` | tables de projection précalculées pour chaque taille de vue | repéré |
+| `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
+
+L'arme vue en main (visible sur les captures du manuel) n'a pas encore été trouvée : elle
+n'est ni dans les sprites (`Objects`, entièrement couvert par sa table), ni dans
+`Explode`, ni dans les fichiers ci-dessus, ni sous forme de sprite dans l'exécutable.
 
 ### Vérifications
 
