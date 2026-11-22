@@ -58,12 +58,20 @@ public final class ObjectFrames {
      *                        table, $526D8) - gemmes, croix de soin
      *                bit 4 : animation a intervalles aleatoires de periode +0x12 - lampes
      *                aucun : animation declenchee - ouverture des portes 0xD00+
+     *  +0x25 BYTE  bit 3 : objet solide ; au chargement le jeu pose le bit 0800 (bloque)
+     *              sur sa case et ses 4 voisines ($5E958) - reservoirs, lampes, portes ;
+     *              absent pour les objets a ramasser et les encadrements
      * </pre>
      * Un type dont la propre image a une largeur nulle est invisible : declencheur ou
      * emetteur (il n'a qu'une plage de destruction).
      */
     public record ObjectType(int number, int strength, int destroyFirst, int destroyLast, int idleFirst,
-            int idleLast, int behaviour, int period) {
+            int idleLast, int behaviour, int period, int physics) {
+
+        /** Objet qui bloque sa case et ses 4 voisines. */
+        public boolean solid() {
+            return (physics & 0x08) != 0;
+        }
 
         public boolean hasIdleAnimation() {
             return idleLast > idleFirst;
@@ -99,7 +107,7 @@ public final class ObjectFrames {
         Bytes.require(data, o, OBJECT_DESCRIPTOR, file.name() + " descripteur 0x" + Integer.toHexString(type));
         return new ObjectType(Bytes.u16(data, o + 0x08), Bytes.u16(data, o + 0x16), Bytes.u16(data, o + 0x18),
                 Bytes.u16(data, o + 0x1A), Bytes.u16(data, o + 0x1C), Bytes.u16(data, o + 0x1E),
-                Bytes.u8(data, o + 0x23), (short) Bytes.u16(data, o + 0x12));
+                Bytes.u8(data, o + 0x23), (short) Bytes.u16(data, o + 0x12), Bytes.u8(data, o + 0x25));
     }
 
     /**

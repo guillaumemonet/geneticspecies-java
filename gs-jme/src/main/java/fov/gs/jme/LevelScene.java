@@ -62,6 +62,10 @@ final class LevelScene {
     private int enemies;
     private int panels;
     private final List<Door> doors = new ArrayList<>();
+    /** Cases bloquees par les objets solides (bit 3 de l'octet +0x25 de leur fiche). */
+    private final java.util.Set<Integer> solidCells = new java.util.HashSet<>();
+    /** Duree pendant laquelle une porte reste ouverte (non trouvee dans le jeu). */
+    static final float DOOR_OPEN_SECONDS = 4f;
     private Sounds sounds;
     /** Cadence d'ouverture des portes : une image tous les 4 ticks (hypothese). */
     static final float DOOR_FPS = TICKS_PER_SECOND / 4f;
@@ -251,6 +255,7 @@ final class LevelScene {
         ObjectFrames of = level.objects();
         for (LevelMap.Placement p : level.map().placements()) {
             int type = p.type();
+            markSolid(p);
             if (p.isPanel()) {
                 if (addPanel(node, p)) {
                     panels++;
@@ -329,11 +334,12 @@ final class LevelScene {
         ObjectFrames.ObjectType ot = level.objects().objectType(p.type());
         if (ot.triggered()) {
             Door door = new Door(frameMaterials(ot), a.add(b).multLocal(0.5f).addLocal(0, WALL_HEIGHT / 2, 0),
-                    level.objects().sound(ObjectFrames.SoundEvent.OPEN, p.type()));
+                    level.objects().sound(ObjectFrames.SoundEvent.OPEN, p.type()),
+                    level.objects().sound(ObjectFrames.SoundEvent.CLOSE, p.type()));
             for (int i = 0; i < p.panelWidth(); i++) {
                 int cx = p.panelAlongX() ? p.column() + i : p.column();
                 int cz = p.panelAlongX() ? p.row() : p.row() + i;
-                door.cells.add(cz * LevelMap.WIDTH + cx);
+                door.addCell(cx, cz);
             }
             g.addControl(door);
             doors.add(door);
@@ -341,6 +347,33 @@ final class LevelScene {
             animate(g, ot);
         }
         return true;
+    }
+
+    /**
+     * Objet solide qui n'est pas une porte : sa case (ou ses cases pour un panneau) et
+     * leurs 4 voisines deviennent infranchissables. Les portes le gerent elles-memes.
+     */
+    private void markSolid(LevelMap.Placement p) {
+        ObjectFrames of = level.objects();
+        boolean known = (p.type() <= 0xFF || p.isPanel()) && of.exists(p.type());
+        if (!known) {
+            return;
+        }
+        ObjectFrames.ObjectType ot = of.objectType(p.type());
+        if (!ot.solid() || (p.isPanel() && ot.triggered())) {
+            return;
+        }
+        int w = p.isPanel() && (p.panelAlongX() || p.panelAlongZ()) ? p.panelWidth() : 1;
+        for (int i = 0; i < w; i++) {
+            int x = p.panelAlongX() ? p.column() + i : p.column();
+            int z = p.panelAlongZ() ? p.row() + i : p.row();
+            int key = z * LevelMap.WIDTH + x;
+            solidCells.add(key);
+            solidCells.add(key - 1);
+            solidCells.add(key + 1);
+            solidCells.add(key - LevelMap.WIDTH);
+            solidCells.add(key + LevelMap.WIDTH);
+        }
     }
 
     /** Animations permanentes : boucle (bit 3) ou intervalles aleatoires (bit 4). */
@@ -382,18 +415,37 @@ final class LevelScene {
         return doors.size();
     }
 
-    /** Le centre du joueur peut-il etre dans la case (x, z) ? Grille et portes non ouvertes. */
+    /**
+     * Le centre du joueur peut-il etre dans la case (x, z) ? Grille, objets solides (case et
+     * 4 voisines) et portes qui ne sont pas grandes ouvertes.
+     */
     boolean isWalkable(int x, int z) {
         if (!level.map().isWalkable(x, z)) {
             return false;
         }
         int key = z * LevelMap.WIDTH + x;
+        if (solidCells.contains(key)) {
+            return false;
+        }
         for (Door d : doors) {
-            if (!d.isPassable() && d.cells.contains(key)) {
+            if (!d.isPassable() && d.blocked.contains(key)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Fermeture automatique : une porte ouverte depuis {@link #DOOR_OPEN_SECONDS} se
+     * referme si le joueur n'est pas dans sa zone (cases et voisines).
+     */
+    void update(Vector3f player) {
+        int key = (int) Math.floor(player.z) * LevelMap.WIDTH + (int) Math.floor(player.x);
+        for (Door d : doors) {
+            if (d.openTime() >= DOOR_OPEN_SECONDS && !d.blocked.contains(key) && d.close() && sounds != null) {
+                sounds.play(d.closeSound, d.center);
+            }
+        }
     }
 
     /** Branche la lecture des sons (portes...). */
@@ -456,44 +508,104 @@ final class LevelScene {
     // ---------------------------------------------------------------- controles
 
     /**
-     * Porte : premiere image = fermee ; {@link #open()} joue les images d'ouverture une fois
-     * et la laisse ouverte.
+     * Porte : fermee, en ouverture, ouverte, en fermeture. Premiere image = fermee ; la
+     * fermeture rejoue l'ouverture a l'envers. Fermee ou en mouvement, elle bloque ses cases
+     * et leurs 4 voisines, comme le jeu pour les objets solides ($5E958).
      */
     static final class Door extends AbstractControl {
+        enum State { CLOSED, OPENING, OPEN, CLOSING }
+
         private final List<Material> frames;
         final Vector3f center;
         final int openSound;
-        /** Cases couvertes (z * 256 + x), infranchissables tant que la porte n'est pas ouverte. */
+        final int closeSound;
+        /** Cases couvertes (z * 256 + x). */
         final java.util.Set<Integer> cells = new java.util.HashSet<>();
-        private float t = -1;
+        /** Cases bloquees tant que la porte n'est pas ouverte : cases + 4 voisines. */
+        final java.util.Set<Integer> blocked = new java.util.HashSet<>();
+        private State state = State.CLOSED;
+        private float t;
 
-        Door(List<Material> frames, Vector3f center, int openSound) {
+        Door(List<Material> frames, Vector3f center, int openSound, int closeSound) {
             this.frames = frames;
             this.center = center;
             this.openSound = openSound;
+            this.closeSound = closeSound;
         }
 
-        /** Faux si la porte est deja ouverte ou en train de s'ouvrir. */
+        void addCell(int x, int z) {
+            int key = z * LevelMap.WIDTH + x;
+            cells.add(key);
+            blocked.add(key);
+            blocked.add(key - 1);
+            blocked.add(key + 1);
+            blocked.add(key - LevelMap.WIDTH);
+            blocked.add(key + LevelMap.WIDTH);
+        }
+
+        State state() {
+            return state;
+        }
+
+        private float duration() {
+            return frames.size() / DOOR_FPS;
+        }
+
+        /** Faux si la porte n'est pas fermee. */
         boolean open() {
-            if (t >= 0) {
+            if (state != State.CLOSED) {
                 return false;
             }
+            state = State.OPENING;
             t = 0;
             return true;
         }
 
-        /** Franchissable une fois l'animation d'ouverture terminee. */
+        /** Faux si la porte n'est pas grande ouverte. */
+        boolean close() {
+            if (state != State.OPEN) {
+                return false;
+            }
+            state = State.CLOSING;
+            t = 0;
+            return true;
+        }
+
+        /** Franchissable seulement grande ouverte. */
         boolean isPassable() {
-            return t >= frames.size() / DOOR_FPS;
+            return state == State.OPEN;
+        }
+
+        /** Temps passe grande ouverte. */
+        float openTime() {
+            return state == State.OPEN ? t : 0;
         }
 
         @Override
         protected void controlUpdate(float tpf) {
-            if (t < 0) {
+            if (state == State.CLOSED) {
                 return;
             }
             t += tpf;
-            int i = Math.min(frames.size() - 1, (int) (t * DOOR_FPS));
+            int last = frames.size() - 1;
+            int i;
+            switch (state) {
+                case OPENING -> {
+                    i = Math.min(last, (int) (t * DOOR_FPS));
+                    if (t >= duration()) {
+                        state = State.OPEN;
+                        t = 0;
+                    }
+                }
+                case CLOSING -> {
+                    i = Math.max(0, last - (int) (t * DOOR_FPS));
+                    if (t >= duration()) {
+                        state = State.CLOSED;
+                        i = 0;
+                    }
+                }
+                default -> i = last;
+            }
             Material m = frames.get(i);
             if (m == null) {
                 spatial.setCullHint(com.jme3.scene.Spatial.CullHint.Always);

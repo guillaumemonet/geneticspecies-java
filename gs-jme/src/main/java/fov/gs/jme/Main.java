@@ -167,6 +167,7 @@ public final class Main extends SimpleApplication {
             }
         }
         movement.update(tpf);
+        scene.update(cam.getLocation());
         if (shot == null) {
             return;
         }
