@@ -154,7 +154,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Interrupteurs muraux (bascule de texture et son)
 - [x] Changement de niveau dans le moteur (Page suivante / précédente)
 - [x] Ascenseurs : menu des destinations, arrivée dans la bonne cabine du niveau visé
-- [x] Fin de la partie (destination `0xFE` des ascenseurs) : pages de fin en fondu et générique défilant, comme `LevelFE.Map` ; musique « gs-game over » jouée par un lecteur TP3 en Java (`gradle cli --args="music <dossier> fin.wav"` pour l'écouter seule)
+- [x] Fin de la partie (destination `0xFE` des ascenseurs) : pages de fin en fondu et générique défilant, comme `LevelFE.Map` ; musique « gs-game over » jouée par un lecteur TP3 en Java (`./gradlew :gs-cli:cli --args="music <dossier> fin.wav"` pour l'écouter seule)
 - [ ] Animations des ennemis (8 directions), comportement
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son
