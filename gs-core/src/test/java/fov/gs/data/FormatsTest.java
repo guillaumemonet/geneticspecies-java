@@ -207,11 +207,11 @@ class FormatsTest {
         data[0x10000 + 5] = 8;              // bloc 1, x=5 y=0
         data[0x20000 + 256 + 1] = 9;        // bloc 2, x=1 y=1
         FloorTextures fl = new FloorTextures(GsFile.parse(gsFile("Level01 Floors", table, data), "test"));
-        assertEquals(2, fl.floorFrames().size());
-        assertEquals(7, fl.floorFrames().get(0).index(4, 3));
-        assertEquals(9, fl.floorFrames().get(1).index(1, 1));
-        assertEquals(1, fl.ceilingFrames().size());
-        assertEquals(8, fl.ceilingFrames().get(0).index(5, 0));
+        assertEquals(2, fl.floorVariants().size());
+        assertEquals(7, fl.floorVariants().get(0).index(4, 3));
+        assertEquals(9, fl.floorVariants().get(1).index(1, 1));
+        assertEquals(1, fl.ceilingVariants().size());
+        assertEquals(8, fl.ceilingVariants().get(0).index(5, 0));
         assertEquals(3, fl.allBlocks().size());
 
         table[0] = 0x8040; // pas un milieu de bloc
@@ -323,8 +323,16 @@ class FormatsTest {
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "Level[0-9][0-9].Map")) {
             for (Path p : ds) {
                 Level level = Level.load(dir, p.getFileName().toString().substring(5, 7));
-                assertFalse(level.floors().floorFrames().isEmpty());
-                assertFalse(level.floors().ceilingFrames().isEmpty());
+                assertFalse(level.floors().floorVariants().isEmpty());
+                assertFalse(level.floors().ceilingVariants().isEmpty());
+                // zones de sol : depart en variante 0, variantes demandees presentes dans Floors
+                int[] zones = level.map().floorVariants();
+                LevelMap.Start st = level.map().playerStart();
+                assertEquals(0, zones[st.z() / LevelMap.CELL_UNITS * LevelMap.WIDTH + st.x() / LevelMap.CELL_UNITS],
+                        p + " : variante du depart");
+                int maxVariant = java.util.Arrays.stream(zones).max().orElse(0);
+                assertTrue(maxVariant < level.floors().floorVariants().size(),
+                        p + " : variante " + maxVariant + " sur " + level.floors().floorVariants().size());
                 ObjectFrames of = level.objects();
                 for (LevelMap.Placement o : level.map().placements()) {
                     if (o.type() > 0xFF || !of.visible(o.type())) {

@@ -10,11 +10,13 @@ import java.util.TreeSet;
  * <p>Table de 32 pointeurs (voir {@link GsFile}), puis un atlas de 256 pixels de large,
  * range ligne par ligne, par blocs de 256 x 256 (64 Ko). D'apres le code du jeu :
  * <pre>
- *  entrees  0..15  sol      : images d'animation aux entrees 0, 4, 8, 12 ($531FA)
- *  entrees 16..31  plafond  : images d'animation aux entrees 16, 20, 24, 28 ($53234)
+ *  entrees  0..15  sol      : entree 4v + m = variante v, moitie m
+ *  entrees 16..31  plafond  : idem
  * </pre>
- * Un minuteur fait avancer l'index de 4 en 4 (modulo 16) quand la periode lue dans
- * l'en-tete du niveau est non nulle ({@link LevelMap#floorAnimationPeriod()}).
+ * Les variantes (entrees 0, 4, 8, 12) sont les sols des zones du niveau, choisis par les
+ * lignes de declencheurs du plan ($54208, voir {@link LevelMap#floorVariants()}). Un
+ * minuteur les fait aussi defiler (index + 4 modulo 16) quand la periode lue dans
+ * l'en-tete du niveau est non nulle ($531FA ; seul le plafond du niveau 05).
  *
  * <p>Chaque pointeur vise le <em>milieu</em> d'un bloc (+0x8000) : le moteur indexe la
  * texture par un deplacement signe de 16 bits, couvrant ainsi le bloc entier. Les
@@ -61,13 +63,17 @@ public final class FloorTextures {
         return file.dataBase() + raw - 0x8000;
     }
 
-    /** Images du sol, dans l'ordre de l'animation (une seule si le sol est fixe). */
-    public List<IndexedImage> floorFrames() {
+    /**
+     * Variantes du sol (entrees 0, 4, 8, 12), dans l'ordre : la variante v est choisie par
+     * les lignes de declencheurs du plan ({@link LevelMap#floorVariants()}) ; si l'en-tete
+     * du niveau donne une periode, le jeu les fait defiler dans le temps.
+     */
+    public List<IndexedImage> floorVariants() {
         return frames(FLOOR);
     }
 
-    /** Images du plafond, dans l'ordre de l'animation. */
-    public List<IndexedImage> ceilingFrames() {
+    /** Variantes du plafond (entrees 16, 20, 24, 28). */
+    public List<IndexedImage> ceilingVariants() {
         return frames(CEILING);
     }
 

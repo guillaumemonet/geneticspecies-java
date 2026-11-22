@@ -131,8 +131,8 @@ public final class Main {
                 FloorTextures floors = new FloorTextures(GsFile.read(floorsPath));
                 Path floorOut = levelOut.resolve("floors");
                 Files.createDirectories(floorOut);
-                List<IndexedImage> fl = floors.floorFrames();
-                List<IndexedImage> ce = floors.ceilingFrames();
+                List<IndexedImage> fl = floors.floorVariants();
+                List<IndexedImage> ce = floors.ceilingVariants();
                 for (int i = 0; i < fl.size(); i++) {
                     write(fl.get(i), pal, floorOut.resolve(String.format(Locale.ROOT, "sol%d.png", i)));
                 }
