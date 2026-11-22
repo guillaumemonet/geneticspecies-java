@@ -318,6 +318,8 @@ class FormatsTest {
 
         // Sur tous les niveaux : sol et plafond lisibles, plages d'animation des objets places
         // pointant sur des images visibles
+        int doorSounds = 0;
+        int doorSoundsFound = 0;
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "Level[0-9][0-9].Map")) {
             for (Path p : ds) {
                 Level level = Level.load(dir, p.getFileName().toString().substring(5, 7));
@@ -337,6 +339,20 @@ class FormatsTest {
                         }
                     }
                 }
+                for (LevelMap.Placement o : level.map().placements()) {
+                    if (!o.isPanel() || !of.exists(o.type()) || !of.objectType(o.type()).triggered()) {
+                        continue;
+                    }
+                    // 0 = porte silencieuse ; un son absent de la banque n'est pas joue non plus
+                    // (le jeu saute les pointeurs nuls, $5233E) : ex. porte 0xD15 du niveau 33
+                    int s = of.sound(ObjectFrames.SoundEvent.OPEN, o.type());
+                    if (s != 0) {
+                        doorSounds++;
+                        if (level.samples().exists(s)) {
+                            doorSoundsFound++;
+                        }
+                    }
+                }
                 for (LevelMap.Enemy e : level.map().enemies()) {
                     for (int d = 0; d < ObjectFrames.DIRECTIONS; d++) {
                         assertTrue(of.visible(e.type() + d), p + " : ennemi " + Integer.toHexString(e.type()));
@@ -348,10 +364,15 @@ class FormatsTest {
         // Halo des lampes du niveau 01 (image 0x35, table 8) : le coeur (index 143) eclaire
         // vers le blanc opaque, le bord (index 128) est presque transparent
         Level l01 = Level.load(dir, "01");
+        assertEquals(237, l01.objects().sound(ObjectFrames.SoundEvent.OPEN, 0xD12));
+        assertEquals(245, l01.objects().sound(ObjectFrames.SoundEvent.CLOSE, 0xD12));
+        assertEquals(0, l01.objects().sound(ObjectFrames.SoundEvent.OPEN, 0x10));
         assertEquals(8, l01.objects().frame(0x35).flags() & 0xFF);
         AlphaTables.Blend core = l01.alpha().fit(8, 143, l01.palette());
         assertTrue(core.alpha() > 240 && (core.rgb() & 0xFF) > 240 && (core.rgb() >> 16) > 240, core.toString());
         assertTrue(l01.alpha().fit(8, 128, l01.palette()).alpha() < 40);
+
+        assertTrue(doorSoundsFound >= doorSounds * 0.95, doorSoundsFound + " sons de porte trouves sur " + doorSounds);
 
         GsFile walls = GsFile.read(dir.resolve("Level01.Walls"));
         assertEquals(258, walls.tableEntries());

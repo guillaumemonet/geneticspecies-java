@@ -15,8 +15,8 @@ d'origine sont décodés à la volée, en mémoire, au chargement de chaque nive
 
 *Captures du moteur actuel. Tout est lu directement dans les fichiers du jeu : murs, sol et
 plafond du niveau, objets animés, halos translucides rendus d'après les tables de mélange
-d'origine, ennemis orientés selon l'angle de vue, portes fermées en travers des couloirs,
-départ du joueur. Pas encore d'ouverture des portes, de sons ni de jeu proprement dit.*
+d'origine, ennemis orientés selon l'angle de vue, portes qui s'ouvrent avec leur son,
+lampes qui clignotent, départ du joueur. Pas encore de collisions ni de jeu proprement dit.*
 
 ---
 
@@ -44,7 +44,7 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD et souris. Échap pour quitter.
+Déplacements : ZQSD/WASD et souris. Espace ou E : ouvrir une porte proche. Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
 ### Carte graphique
@@ -83,8 +83,8 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Map` | grille 256 × 128 des murs, zones et graphe de navigation, objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie |
 | `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes | complet |
 | `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31), animations | complet |
-| `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture | images, fiches d'objets, portes ; fiches d'ennemis partielles |
-| `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle | complet |
+| `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
+| `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables de mélange 256 × 256 pour les images translucides | complet, rendu GPU ajusté sur les tables |
 | `LevelNN.Explode`, `Winsiz*`, `Stage*`, `Gs-Intro.Dat`, `GS-Anim*.SPL` | | à faire |
 
@@ -105,7 +105,11 @@ sont couvertes par les tests sur les 19 niveaux :
 - **hauteur des sprites** : toute image s'inscrit dans une boîte de 128 lignes comptées depuis
   le haut (aucun pixel sous la ligne 128 dans les 7708 images) ;
 - **portes** : axe et largeur lus dans les paramètres de l'objet placé ; la largeur égale
-  celle du passage dans 1057 cas, et les inscriptions se lisent dans les deux axes.
+  celle du passage dans 1057 cas, et les inscriptions se lisent dans les deux axes ;
+- **animations** : l'octet de comportement des fiches distingue boucle (gemmes), intervalles
+  aléatoires (lampes) et animation déclenchée (portes), sans exception sur les 19 niveaux ;
+- **sons** : six tableaux par événement dans `Objects` ; seules les portes ont un son
+  d'ouverture et de fermeture, et un son absent de la banque n'est pas joué, comme dans le jeu.
 
 ![Plan du niveau 38 reconstitué depuis LevelNN.Map](docs/screenshots/niveau38-plan.jpg)
 
@@ -117,8 +121,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Rendu jMonkeyEngine : sol et plafond du niveau, objets animés, translucidité, ennemis orientés
 - [ ] Assombrissement à la distance exact (table calculée au démarrage, approchée par un brouillard)
 - [x] Portes et panneaux en position fermée
-- [ ] Ouverture des portes, ascenseurs, textures murales animées
-- [ ] Sons dans jME (`AudioData` créé en mémoire)
+- [x] Ouverture des portes avec leur son, objets animés
+- [ ] Fermeture automatique, ascenseurs, textures murales animées
 - [ ] Animations des ennemis (8 directions), comportement
 - [ ] Collisions, armes, interface
 

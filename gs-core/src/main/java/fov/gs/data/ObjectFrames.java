@@ -50,17 +50,36 @@ public final class ObjectFrames {
      *  +0x16 WORD  resistance (120, 200, 500... : points de vie ?)
      *  +0x18 WORD  premiere image de destruction / ramassage   (0 = aucune)
      *  +0x1A WORD  derniere image de destruction / ramassage
-     *  +0x1C WORD  premiere image de l'animation au repos      (0 et 0 = pas d'animation)
-     *  +0x1E WORD  derniere image de l'animation au repos
+     *  +0x12 WORD  periode en ticks des animations a intervalles aleatoires (bit 4)
+     *  +0x1C WORD  premiere image de l'animation (0 et 0 = pas d'animation)
+     *  +0x1E WORD  derniere image de l'animation
+     *  +0x23 BYTE  comportement ($5E8A6, $5E8D6) :
+     *                bit 3 : animation en boucle (le jeu fait tourner les pointeurs de la
+     *                        table, $526D8) - gemmes, croix de soin
+     *                bit 4 : animation a intervalles aleatoires de periode +0x12 - lampes
+     *                aucun : animation declenchee - ouverture des portes 0xD00+
      * </pre>
      * Un type dont la propre image a une largeur nulle est invisible : declencheur ou
      * emetteur (il n'a qu'une plage de destruction).
      */
     public record ObjectType(int number, int strength, int destroyFirst, int destroyLast, int idleFirst,
-            int idleLast) {
+            int idleLast, int behaviour, int period) {
 
         public boolean hasIdleAnimation() {
             return idleLast > idleFirst;
+        }
+
+        public boolean loops() {
+            return (behaviour & 0x08) != 0;
+        }
+
+        public boolean randomlyAnimated() {
+            return (behaviour & 0x10) != 0 && period != 0;
+        }
+
+        /** Plage d'images jouee sur evenement (ouverture d'une porte). */
+        public boolean triggered() {
+            return hasIdleAnimation() && !loops() && !randomlyAnimated();
         }
     }
 
@@ -69,15 +88,54 @@ public final class ObjectFrames {
     public static final int ENEMY_FRAMES = 64;
     public static final int DIRECTIONS = 8;
 
-    /** Descripteur d'un type d'objet (0x00-0xFF). */
+    /** Descripteur d'un type d'objet (0x00-0xFF) ou de porte (0xD00-0xD7F). */
     public ObjectType objectType(int type) {
-        if (type < 0 || type > 0xFF || !exists(type)) {
+        boolean object = type >= 0 && type <= 0xFF;
+        boolean door = type >= 0xD00 && type < FRAME_LIMIT;
+        if (!(object || door) || !exists(type)) {
             throw new IllegalArgumentException(file.name() + " : type d'objet 0x" + Integer.toHexString(type));
         }
         int o = file.pointer(type) - OBJECT_DESCRIPTOR;
         Bytes.require(data, o, OBJECT_DESCRIPTOR, file.name() + " descripteur 0x" + Integer.toHexString(type));
         return new ObjectType(Bytes.u16(data, o + 0x08), Bytes.u16(data, o + 0x16), Bytes.u16(data, o + 0x18),
-                Bytes.u16(data, o + 0x1A), Bytes.u16(data, o + 0x1C), Bytes.u16(data, o + 0x1E));
+                Bytes.u16(data, o + 0x1A), Bytes.u16(data, o + 0x1C), Bytes.u16(data, o + 0x1E),
+                Bytes.u8(data, o + 0x23), (short) Bytes.u16(data, o + 0x12));
+    }
+
+    /**
+     * Evenements sonores. Les entrees 0xDA0 a 0xDA5 de la table visent six tableaux d'un
+     * octet par numero d'objet (0 a 0xDA5) : le son de LevelNN.Samples joue par l'objet
+     * lors de l'evenement, 0 = aucun. Le jeu les copie en $5649E ($5E22E) et les lit en
+     * $52306. Sens deduit des valeurs : seules les portes ont des sons en 3 et 4.
+     */
+    public enum SoundEvent {
+        /** Inutilise au niveau 01. */
+        UNKNOWN0,
+        /** Hypothese : alerte ou action (ennemis, objets ramassables). */
+        ACTION,
+        /** Hypothese : impact d'un tir. */
+        IMPACT,
+        /** Ouverture d'une porte. */
+        OPEN,
+        /** Fermeture d'une porte. */
+        CLOSE,
+        /** Hypothese : destruction, ramassage ou mort. */
+        DESTROY
+    }
+
+    public static final int SOUND_TABLES = 0xDA0;
+
+    /** Son joue par l'objet {@code number} lors de l'evenement, 0 si aucun. */
+    public int sound(SoundEvent event, int number) {
+        int entry = SOUND_TABLES + event.ordinal();
+        if (entry >= file.tableEntries() || number < 0 || number >= file.tableEntries()) {
+            return 0;
+        }
+        int o = file.pointer(entry);
+        if (o == -1 || o + number >= data.length) {
+            return 0;
+        }
+        return data[o + number] & 0xFF;
     }
 
     /** Vrai si l'image existe et n'est pas vide (largeur non nulle). */
