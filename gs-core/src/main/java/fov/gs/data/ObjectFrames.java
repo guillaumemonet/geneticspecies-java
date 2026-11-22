@@ -58,6 +58,9 @@ public final class ObjectFrames {
      *                        table, $526D8) - gemmes, croix de soin
      *                bit 4 : animation a intervalles aleatoires de periode +0x12 - lampes
      *                aucun : animation declenchee - ouverture des portes 0xD00+
+     *  +0x22 BYTE  classe : 02 objet d'inventaire (0xE0-0xFF : armes, cartes...), 04 energie
+     *              (gemmes), 08 soin (croix), 00 decor ; pour les trois premieres, +0x16
+     *              est une quantite (120 pour la gemme et la croix, 150 ou 400 pour des armes)
      *  +0x25 BYTE  bit 3 : objet solide ; au chargement le jeu pose le bit 0800 (bloque)
      *              sur sa case et ses 4 voisines ($5E958) - reservoirs, lampes, portes ;
      *              absent pour les objets a ramasser et les encadrements
@@ -66,7 +69,23 @@ public final class ObjectFrames {
      * emetteur (il n'a qu'une plage de destruction).
      */
     public record ObjectType(int number, int strength, int destroyFirst, int destroyLast, int idleFirst,
-            int idleLast, int behaviour, int period, int physics) {
+            int idleLast, int behaviour, int period, int physics, int itemClass) {
+
+        /** Classe +0x22 : objet d'inventaire (armes, cartes d'acces, objets 0xE0-0xFF). */
+        public static final int ITEM = 0x02;
+        /** Classe +0x22 : energie (gemmes). */
+        public static final int ENERGY = 0x04;
+        /** Classe +0x22 : soin (croix). */
+        public static final int HEALTH = 0x08;
+
+        /**
+         * Objet que le joueur ramasse : classe 02, 04 ou 08 et non solide. Verifie sur les
+         * types places des 19 niveaux : 175 objets d'inventaire, 237 gemmes, 174 soins,
+         * tous visibles et non solides ; tout le reste est en classe 00.
+         */
+        public boolean pickup() {
+            return (itemClass == ITEM || itemClass == ENERGY || itemClass == HEALTH) && !solid();
+        }
 
         /** Objet qui bloque sa case et ses 4 voisines. */
         public boolean solid() {
@@ -107,7 +126,8 @@ public final class ObjectFrames {
         Bytes.require(data, o, OBJECT_DESCRIPTOR, file.name() + " descripteur 0x" + Integer.toHexString(type));
         return new ObjectType(Bytes.u16(data, o + 0x08), Bytes.u16(data, o + 0x16), Bytes.u16(data, o + 0x18),
                 Bytes.u16(data, o + 0x1A), Bytes.u16(data, o + 0x1C), Bytes.u16(data, o + 0x1E),
-                Bytes.u8(data, o + 0x23), (short) Bytes.u16(data, o + 0x12), Bytes.u8(data, o + 0x25));
+                Bytes.u8(data, o + 0x23), (short) Bytes.u16(data, o + 0x12), Bytes.u8(data, o + 0x25),
+                Bytes.u8(data, o + 0x22));
     }
 
     /**

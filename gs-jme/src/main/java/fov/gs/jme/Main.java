@@ -76,6 +76,9 @@ public final class Main extends SimpleApplication {
     /** Sante du joueur (provisoire : la fiche du corps controle n'est pas lue). */
     private static final int PLAYER_HEALTH = 100;
     private int health = PLAYER_HEALTH;
+    private int energy;
+    private static final int INVENTORY_SLOTS = 3;
+    private final List<Integer> inventory = new ArrayList<>();
     /** Essais : -Dgs.alert=true alerte tous les ennemis et suit le plus proche. */
     private static final boolean ALERT_TEST = Boolean.getBoolean("gs.alert");
     private boolean alertDone;
@@ -265,6 +268,7 @@ public final class Main extends SimpleApplication {
         health = PLAYER_HEALTH;
         respawnT = -1;
         scene.setPlayerHit(this::playerHit);
+        scene.setPickupHandler(this::take);
         updateHealth();
         try {
             stage = StageFile.forLevel(data, lvl.number());
@@ -338,8 +342,40 @@ public final class Main extends SimpleApplication {
     }
 
     private void updateHealth() {
-        healthText.setText("Sante : " + health);
+        StringBuilder inv = new StringBuilder();
+        for (int t : inventory) {
+            inv.append(inv.isEmpty() ? "" : ", ").append(String.format(Locale.ROOT, "objet %02X", t));
+        }
+        healthText.setText("Sante : " + health + "   Energie : " + energy + "   Inventaire (" + inventory.size()
+                + "/" + INVENTORY_SLOTS + ") : " + (inv.isEmpty() ? "vide" : inv));
         healthText.setColor(health > 30 ? ColorRGBA.Green : ColorRGBA.Orange);
+    }
+
+    /**
+     * Ramassage : soin (classe 08) et energie (04) s'appliquent tout de suite, avec la
+     * quantite de la fiche (provisoire : son echelle n'est pas confirmee) ; un objet
+     * d'inventaire (02) prend une des 3 places (manuel : touches F1 a F3).
+     */
+    private boolean take(fov.gs.data.ObjectFrames.ObjectType t) {
+        switch (t.itemClass()) {
+            case fov.gs.data.ObjectFrames.ObjectType.HEALTH -> {
+                if (health >= PLAYER_HEALTH) {
+                    return false;
+                }
+                health = Math.min(PLAYER_HEALTH, health + t.strength());
+            }
+            case fov.gs.data.ObjectFrames.ObjectType.ENERGY -> energy += t.strength();
+            default -> {
+                if (inventory.size() >= INVENTORY_SLOTS) {
+                    return false;
+                }
+                inventory.add(t.number());
+            }
+        }
+        System.out.printf(Locale.ROOT, "Ramasse : objet %02X (classe %02X, quantite %d)%n", t.number(),
+                t.itemClass(), t.strength());
+        updateHealth();
+        return true;
     }
 
     /** Tir droit devant (les degats et le son de l'arme du joueur restent a decoder). */

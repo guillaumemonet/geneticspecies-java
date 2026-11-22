@@ -439,6 +439,15 @@ final class LevelScene {
                 continue;
             }
             animate(g, ot);
+            if (ot.pickup()) {
+                Pickup pk = new Pickup();
+                pk.geometry = g;
+                pk.type = ot;
+                pk.center = new Vector3f(p.column() + 0.5f, 0, p.row() + 0.5f);
+                pickups.add(pk);
+                objects++;
+                continue;
+            }
             // objet destructible : resistance et images de destruction de sa fiche
             if (ot.strength() > 0 && ot.destroyFirst() > 0 && ot.destroyLast() >= ot.destroyFirst()) {
                 Target t = new Target();
@@ -527,6 +536,64 @@ final class LevelScene {
         float walkT;
         float shootT;
         float cooldown = ATTACK_DELAY * (float) Math.random();
+    }
+
+    /** Objet a ramasser (classe 02, 04 ou 08 de sa fiche). */
+    static final class Pickup {
+        Geometry geometry;
+        ObjectFrames.ObjectType type;
+        Vector3f center;
+        boolean taken;
+    }
+
+    /** Decide si le joueur prend l'objet (inventaire plein...). */
+    interface PickupHandler {
+        boolean take(ObjectFrames.ObjectType type);
+    }
+
+    private final List<Pickup> pickups = new ArrayList<>();
+    private PickupHandler pickupHandler;
+    /** Distance a laquelle on ramasse un objet en marchant dessus. */
+    static final float PICKUP_RADIUS = 0.8f;
+
+    void setPickupHandler(PickupHandler h) {
+        this.pickupHandler = h;
+    }
+
+    /**
+     * Ramassage : un objet a moins de {@link #PICKUP_RADIUS} du joueur est pris si le
+     * gestionnaire l'accepte. Son : table 1 pour les objets d'inventaire (251 pour la
+     * plupart des armes), table 5 pour les gemmes et les soins, qui jouent aussi leur
+     * animation de destruction (l'eclat).
+     */
+    private void checkPickups() {
+        if (pickupHandler == null) {
+            return;
+        }
+        for (Pickup pk : pickups) {
+            if (pk.taken || pk.center.distanceSquared(player) > PICKUP_RADIUS * PICKUP_RADIUS
+                    || !pickupHandler.take(pk.type)) {
+                continue;
+            }
+            pk.taken = true;
+            ObjectFrames.ObjectType ot = pk.type;
+            boolean item = ot.itemClass() == ObjectFrames.ObjectType.ITEM;
+            if (sounds != null) {
+                sounds.play(level.objects().sound(item ? ObjectFrames.SoundEvent.ACTION
+                        : ObjectFrames.SoundEvent.DESTROY, ot.number()), pk.center);
+            }
+            pk.geometry.removeControl(SpriteAnim.class);
+            if (!item && ot.destroyFirst() > 0 && ot.destroyLast() >= ot.destroyFirst()) {
+                List<Integer> frames = new ArrayList<>();
+                for (int f = ot.destroyFirst(); f <= ot.destroyLast(); f++) {
+                    frames.add(f);
+                }
+                frames.add(-1);   // puis disparait
+                pk.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
+            } else {
+                pk.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            }
+        }
     }
 
     /** Recoit les degats infliges au joueur. */
@@ -790,7 +857,7 @@ final class LevelScene {
      * (les images d'une animation n'ont pas toutes la meme largeur). Image vide : masque.
      */
     void setSpriteFrame(Geometry g, int frame) {
-        Material m = spriteMaterial(frame);
+        Material m = frame < 0 ? null : spriteMaterial(frame);
         if (m == null) {
             g.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             return;
@@ -1116,6 +1183,7 @@ final class LevelScene {
         player.set(playerPos.x, 0, playerPos.z);
         int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
         refreshFlow(key, tpf);
+        checkPickups();
         // manuel : « doors are not a problem to enemies » - un ennemi en chasse ouvre les
         // portes qu'il touche
         for (Target t : targets) {
