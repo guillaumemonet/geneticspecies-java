@@ -137,8 +137,11 @@ public final class ObjectFrames {
      * $52306. Sens deduit des valeurs : seules les portes ont des sons en 3 et 4.
      */
     public enum SoundEvent {
-        /** Inutilise au niveau 01. */
-        UNKNOWN0,
+        /**
+         * Ambiance : son joue en continu, volume selon la distance du joueur ($524A4).
+         * Sert aux objets dynamiques 0xD80+ que posent les scripts (action 21).
+         */
+        AMBIENT,
         /** Hypothese : alerte ou action (ennemis, objets ramassables). */
         ACTION,
         /** Hypothese : impact d'un tir. */

@@ -80,6 +80,11 @@ public final class LevelScript {
         /** Ordre a tous les ennemis du corps {@code body} (1 = ennemi 0x900). */
         void commandBody(int body, int order);
 
+        /** Source d'ambiance : le son {@code sound} en boucle sur la case. */
+        void startAmbient(int cell, int sound);
+
+        void stopAmbient(int cell);
+
         void triggerObject(int cell);
 
         /** Ticks de 50 Hz ecoules depuis l'image precedente. */
@@ -366,6 +371,8 @@ public final class LevelScript {
             case 9 -> w.destroyObject(a);
             case 17 -> w.commandEnemy(a, b);
             case 24 -> w.commandBody(a, b);
+            case 21 -> w.startAmbient(a, b & 0xFF);
+            case 22 -> w.stopAmbient(a);
             case 11 -> w.triggerObject(a);
             case 12 -> w.setWallStrip(a, byteAt(pc, 7));
             case 13 -> w.damagePlayer(b);

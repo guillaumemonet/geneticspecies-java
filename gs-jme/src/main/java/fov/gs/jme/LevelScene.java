@@ -932,6 +932,46 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- scripts
 
+    /**
+     * Sources d'ambiance posees par les scripts (action 21 : objet dynamique 0xD80 + n
+     * dont la table de sons 0xDA0 donne le son joue en boucle ; 32 emplacements reutilises
+     * en anneau, $56388).
+     */
+    private final com.jme3.audio.AudioNode[] ambient = new com.jme3.audio.AudioNode[32];
+    private final int[] ambientCell = new int[32];
+    private int ambientNext;
+
+    void startAmbient(int cell, int sound) {
+        if (sounds == null) {
+            return;
+        }
+        int slot = ambientNext++ & 31;
+        sounds.stop(ambient[slot]);
+        ambient[slot] = sounds.loop(sound,
+                new Vector3f(cell % LevelMap.WIDTH + 0.5f, EYE_HEIGHT, cell / LevelMap.WIDTH + 0.5f));
+        ambientCell[slot] = cell;
+    }
+
+    /** Action 22 : retire la source d'ambiance de la case. */
+    void stopAmbient(int cell) {
+        for (int i = 0; i < ambient.length; i++) {
+            if (ambient[i] != null && ambientCell[i] == cell) {
+                sounds.stop(ambient[i]);
+                ambient[i] = null;
+            }
+        }
+    }
+
+    /** Arrete toutes les ambiances (sortie du niveau). */
+    void stopAllAmbient() {
+        for (int i = 0; i < ambient.length; i++) {
+            if (ambient[i] != null && sounds != null) {
+                sounds.stop(ambient[i]);
+            }
+            ambient[i] = null;
+        }
+    }
+
     /** Cases des portes verrouillees contre lesquelles le joueur a bute depuis le dernier appel. */
     private final java.util.Set<Integer> touchedLocked = new java.util.HashSet<>();
     private boolean switchUsed;

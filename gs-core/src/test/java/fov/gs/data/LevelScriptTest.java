@@ -46,6 +46,8 @@ class LevelScriptTest {
         @Override public void destroyObject(int cell) { }
         @Override public void commandEnemy(int id, int order) { }
         @Override public void commandBody(int body, int order) { }
+        @Override public void startAmbient(int cell, int sound) { }
+        @Override public void stopAmbient(int cell) { }
         @Override public void triggerObject(int cell) { }
         @Override public int ticks() { return 1; }
         @Override public void unsupported(int code, int a, int b) { }
