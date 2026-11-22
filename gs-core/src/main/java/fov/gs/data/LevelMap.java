@@ -206,6 +206,63 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x60);
     }
 
+    /**
+     * Variante de sol et de plafond de chaque case ouverte (index y * 256 + x), -1 pour les
+     * cases pleines.
+     *
+     * <p>Dans le jeu, une case ouverte dont l'octet bas vaut 0x80 + e est un declencheur :
+     * la traverser ($538DC, file d'evenements traitee en $54208) remplace une moitie du sol
+     * et du plafond affiches par la variante {@code e >> 2} (entrees 4v de Floors pour le
+     * sol, 16 + 4v pour le plafond) ; {@code e & 3} choisit la moitie. Les declencheurs vont
+     * par lignes appariees (0x84 et 0x85 : les deux moitiees), qui separent les zones.
+     *
+     * <p>Le jeu n'affiche qu'un sol a la fois, celui de la derniere ligne franchie. En 3D on
+     * attribue une variante a chaque case : celle des lignes qui bordent sa region ; entre
+     * deux lignes de variantes differentes (sas), celle de la ligne la plus proche ; 0 sans
+     * declencheur (le depart du joueur est en variante 0 dans les 19 niveaux).
+     */
+    public int[] floorVariants() {
+        int n = WIDTH * HEIGHT;
+        int[] cell = new int[n];
+        for (int i = 0; i < n; i++) {
+            cell[i] = wallCell(i % WIDTH, i / WIDTH);
+        }
+        int[] variant = new int[n];
+        int[] dist = new int[n];
+        java.util.Arrays.fill(variant, -1);
+        java.util.Arrays.fill(dist, Integer.MAX_VALUE);
+        // propagation simultanee depuis toutes les lignes de declencheurs : chaque case
+        // prend la variante de la ligne la plus proche par un chemin de cases ouvertes
+        java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+        for (int i = 0; i < n; i++) {
+            if (!isSolid(cell[i]) && (cell[i] & 0x80) != 0) {
+                variant[i] = (cell[i] & 0x0F) >> 2;
+                dist[i] = 0;
+                queue.add(i);
+            }
+        }
+        while (!queue.isEmpty()) {
+            int i = queue.poll();
+            int x = i % WIDTH;
+            int y = i / WIDTH;
+            int[] nb = {x > 0 ? i - 1 : -1, x < WIDTH - 1 ? i + 1 : -1, y > 0 ? i - WIDTH : -1,
+                y < HEIGHT - 1 ? i + WIDTH : -1};
+            for (int j : nb) {
+                if (j >= 0 && !isSolid(cell[j]) && dist[j] == Integer.MAX_VALUE) {
+                    dist[j] = dist[i] + 1;
+                    variant[j] = variant[i];
+                    queue.add(j);
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!isSolid(cell[i]) && variant[i] < 0) {
+                variant[i] = 0;   // region sans declencheur
+            }
+        }
+        return variant;
+    }
+
     /** Nombre d'entrees de la table d'assombrissement ($5E650 : DBRA #$56FF). */
     public static final int SHADE_STEPS = 0x5700;
 

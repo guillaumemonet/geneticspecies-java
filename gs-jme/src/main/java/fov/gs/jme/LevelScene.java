@@ -62,6 +62,7 @@ final class LevelScene {
     private int enemies;
     private int panels;
     private int animatedWalls;
+    private int floorZones;
     /** Cadence des murs animes (non trouvee dans le jeu : une image tous les 4 ticks). */
     static final float WALL_ANIM_FPS = TICKS_PER_SECOND / 4f;
     private final List<Door> doors = new ArrayList<>();
@@ -91,7 +92,8 @@ final class LevelScene {
     }
 
     String stats() {
-        return wallFaces + " faces de mur (" + animatedWalls + " textures animees), " + objects + " objets visibles, " + invisibleObjects
+        return wallFaces + " faces de mur (" + animatedWalls + " textures animees), " + floorZones
+                + " variantes de sol, " + objects + " objets visibles, " + invisibleObjects
                 + " invisibles (declencheurs), " + panels + " portes et panneaux, " + enemies + " ennemis"
                 + (missingObjects > 0 ? ", " + missingObjects + " objets non affiches" : "");
     }
@@ -236,40 +238,65 @@ final class LevelScene {
     private Node floorAndCeiling() {
         LevelMap map = level.map();
         FloorTextures ft = level.floors();
-        MeshBuilder floor = new MeshBuilder();
-        MeshBuilder ceil = new MeshBuilder();
+        List<Material> floorMats = materials(ft.floorVariants());
+        List<Material> ceilMats = materials(ft.ceilingVariants());
+        int[] variant = map.floorVariants();
+        Map<Integer, MeshBuilder> floors = new HashMap<>();
+        Map<Integer, MeshBuilder> ceils = new HashMap<>();
         float s = FLOOR_CELLS_PER_TEXTURE;
         float h = WALL_HEIGHT;
         for (int z = 0; z < LevelMap.HEIGHT; z++) {
             for (int x = 0; x < LevelMap.WIDTH; x++) {
-                if (LevelMap.isSolid(map.wallCell(x, z))) {
+                int v = variant[z * LevelMap.WIDTH + x];
+                if (v < 0) {
                     continue;
                 }
                 float u0 = x / s;
                 float u1 = (x + 1) / s;
                 float v0 = z / s;
                 float v1 = (z + 1) / s;
-                floor.quad(new Vector3f(x, 0, z + 1), new Vector3f(x + 1, 0, z + 1), new Vector3f(x + 1, 0, z),
-                        new Vector3f(x, 0, z), u0, v1, u1, v1, u1, v0, u0, v0);
-                ceil.quad(new Vector3f(x, h, z), new Vector3f(x + 1, h, z), new Vector3f(x + 1, h, z + 1),
-                        new Vector3f(x, h, z + 1), u0, v0, u1, v0, u1, v1, u0, v1);
+                floors.computeIfAbsent(Math.min(v, floorMats.size() - 1), k -> new MeshBuilder())
+                        .quad(new Vector3f(x, 0, z + 1), new Vector3f(x + 1, 0, z + 1), new Vector3f(x + 1, 0, z),
+                                new Vector3f(x, 0, z), u0, v1, u1, v1, u1, v0, u0, v0);
+                ceils.computeIfAbsent(Math.min(v, ceilMats.size() - 1), k -> new MeshBuilder())
+                        .quad(new Vector3f(x, h, z), new Vector3f(x + 1, h, z), new Vector3f(x + 1, h, z + 1),
+                                new Vector3f(x, h, z + 1), u0, v0, u1, v0, u1, v1, u0, v1);
             }
         }
         Node node = new Node("sol-plafond");
-        node.attachChild(animated("sol", floor.build(), ft.floorFrames(), map.floorAnimationPeriod()));
-        node.attachChild(animated("plafond", ceil.build(), ft.ceilingFrames(), map.ceilingAnimationPeriod()));
+        for (Map.Entry<Integer, MeshBuilder> e : floors.entrySet()) {
+            node.attachChild(zoneSurface("sol" + e.getKey(), e.getValue().build(), floorMats, e.getKey(),
+                    map.floorAnimationPeriod()));
+        }
+        for (Map.Entry<Integer, MeshBuilder> e : ceils.entrySet()) {
+            node.attachChild(zoneSurface("plafond" + e.getKey(), e.getValue().build(), ceilMats, e.getKey(),
+                    map.ceilingAnimationPeriod()));
+        }
+        floorZones = floors.size();
         return node;
     }
 
-    private Geometry animated(String name, Mesh mesh, List<IndexedImage> frames, int periodTicks) {
-        Geometry g = new Geometry(name, mesh);
+    private List<Material> materials(List<IndexedImage> images) {
         List<Material> mats = new ArrayList<>();
-        for (IndexedImage img : frames) {
+        for (IndexedImage img : images) {
             mats.add(unshaded(Textures.opaque(img, level.palette()), false));
         }
-        g.setMaterial(mats.get(0));
-        if (periodTicks > 0 && mats.size() > 1) {
-            g.addControl(new FrameCycler(mats, periodTicks / TICKS_PER_SECOND));
+        return mats;
+    }
+
+    /**
+     * Sol ou plafond d'une zone : texture de sa variante ; si l'en-tete donne une periode,
+     * les variantes defilent comme dans le jeu (index + 1), a partir de celle de la zone.
+     */
+    private Geometry zoneSurface(String name, Mesh mesh, List<Material> variants, int v, int periodTicks) {
+        Geometry g = new Geometry(name, mesh);
+        g.setMaterial(variants.get(v));
+        if (periodTicks > 0 && variants.size() > 1) {
+            List<Material> cycle = new ArrayList<>();
+            for (int k = 0; k < variants.size(); k++) {
+                cycle.add(variants.get((v + k) % variants.size()));
+            }
+            g.addControl(new FrameCycler(cycle, periodTicks / TICKS_PER_SECOND));
         }
         return g;
     }

@@ -84,7 +84,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | en-tête commun | `Genetic_Species.` + nom, table de pointeurs relogés, deux sommes de contrôle | complet, sommes vérifiées sur tous les fichiers |
 | `LevelNN.Map` | grille 256 × 128 des murs, zones et graphe de navigation, objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie |
 | `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes ; murs animés ; textures d'interrupteurs | complet (interrupteurs lus, pas encore actifs) |
-| `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31), animations | complet |
+| `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31) : variantes par zone, animation | complet |
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
@@ -115,6 +115,9 @@ sont couvertes par les tests sur les 19 niveaux :
 - **collisions** : la case de départ est libre dans les 19 niveaux ; les portes fermées ne
   figurent pas dans la grille (passage central libre sous 854 portes), le moteur les ajoute ;
   comme le jeu ($5E958), un objet solide bloque sa case et ses quatre voisines ;
+- **zones de sol** : les cases ouvertes marquées `0x80 + e` sont des lignes de déclencheurs
+  qui changent le sol et le plafond ($54208) ; dans les zones ainsi délimitées, sol et
+  plafond prennent la couleur des murs (cyan, orange…) ;
 - **assombrissement** : la courbe distance → niveau est recalculée à l'identique de la boucle
   68000 ($5E626) ; la table d'ombrage multiplie chaque couleur par (1 − L/255).
 
