@@ -1,0 +1,195 @@
+package fov.gs.data;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Fichier {@code LevelNN.Map} : plan du niveau, objets places, palette.
+ *
+ * <p>Table de 0x508 pointeurs (voir {@link GsFile}). Le jeu copie les huit premiers dans
+ * des variables globales ($5B282) :
+ * <pre>
+ *  [0] grille des murs : 256 x 128 mots (une rangee = 0x100 mots ; le code avance de
+ *      +-1 pour la cellule voisine, de +-0x100 pour la rangee voisine, $54C88)
+ *  [1] en-tete du niveau ; en +0x22, six paires de chiffres ASCII = niveau dont on
+ *      emprunte Alpha, Explode, Floors, Objects, Samples, Walls ($5B2AA)
+ *  [2] objets places : [rangee][colonne][WORD type], plus 4 octets de parametres si le
+ *      type est dans la plage 0x0Dxx ; fin = FFFF
+ *  [3] palette, 256 x 0RGB
+ *  [4] ennemis : WORD nombre, puis par ennemi WORD type (0x900 + 64 k, premiere image
+ *      de l'ennemi dans Objects), WORD cellule (rangee << 8 | colonne), WORD angle
+ *  [5] seconde grille 256 x 128 mots : numero de zone de chaque case. Le code s'en sert
+ *      pour les ennemis ($57B94) : le numero indexe la table de listes en +0x420 de la
+ *      charge utile, listes d'octets (zones voisines ?) terminees par 0
+ *  [6], [7] et la suite de la table : non identifies
+ * </pre>
+ *
+ * L'en-tete du niveau commence par des enregistrements (angle, x * 64, z * 64) ; le
+ * premier est le depart du joueur (il tombe sur une case libre dans les 19 niveaux).
+ * Les angles comptent {@link #FULL_TURN} unites par tour ; les ennemis n'utilisent que
+ * 0, 384, 768 et 1152.
+ *
+ * Mot de la grille des murs, d'apres les donnees (les 19 niveaux) :
+ * <pre>
+ *  bit 15        cellule pleine (D8xx : roche jamais vue, DAxx : mur visible)
+ *  bit  9 (0200) face texturee sur les murs ; sens inconnu sur les cases ouvertes
+ *  bit 11 (0800) case bloquee : marge de collision le long des murs ; le code pose ce
+ *                bit autour des gros objets ($54D00)
+ *  octet bas     sur un mur : numero de bande de LevelNN.Walls (0-255) ; les bandes se
+ *                suivent le long d'un mur, une texture de 128 colonnes couvre 4 cellules
+ * </pre>
+ */
+public final class LevelMap {
+
+    public static final int WIDTH = 256;
+    public static final int HEIGHT = 128;
+    public static final int PALETTE_POINTER = 3;
+    public static final int FULL_TURN = 1536;
+    /** Unites de position par cellule. */
+    public static final int CELL_UNITS = 64;
+    private static final int WALL_GRID = 0;
+    private static final int HEADER = 1;
+    private static final int PLACEMENTS = 2;
+    private static final int ENEMIES = 4;
+    private static final int AUX_GRID = 5;
+    private static final int BORROW_OFFSET = 0x22;
+
+    /** Types de fichiers qu'un niveau peut emprunter a un autre, dans l'ordre de l'en-tete. */
+    public enum Borrowed { ALPHA, EXPLODE, FLOORS, OBJECTS, SAMPLES, WALLS }
+
+    /**
+     * Objet place sur la carte. {@code type} &lt; 0x100 : objet decrit dans Objects ;
+     * 0x0Dxx : objet special, avec {@code params} (4 octets), sinon {@code params} = -1.
+     */
+    public record Placement(int row, int column, int type, int params) {
+    }
+
+    /** Ennemi au depart : premiere image dans Objects, cellule, angle (unites de {@link #FULL_TURN}). */
+    public record Enemy(int type, int row, int column, int angle) {
+    }
+
+    /** Position en unites de {@link #CELL_UNITS} par cellule, angle en unites de {@link #FULL_TURN}. */
+    public record Start(int x, int z, int angle) {
+    }
+
+    private final GsFile file;
+    private final byte[] data;
+
+    public LevelMap(GsFile file) {
+        this.file = file;
+        this.data = file.payload();
+        if (file.tableEntries() <= AUX_GRID) {
+            throw new GsFormatException(file.name() + " : table de pointeurs trop courte");
+        }
+        Bytes.require(data, pointer(WALL_GRID), WIDTH * HEIGHT * 2, file.name() + " grille des murs");
+        Bytes.require(data, auxBase(), WIDTH * HEIGHT * 2, file.name() + " seconde grille");
+        Bytes.require(data, pointer(HEADER), BORROW_OFFSET + 12, file.name() + " en-tete du niveau");
+    }
+
+    private int pointer(int i) {
+        int o = file.pointer(i);
+        if (o == -1) {
+            throw new GsFormatException(file.name() + " : pointeur " + i + " nul");
+        }
+        return o;
+    }
+
+    /** La seconde grille suit la premiere (le pointeur [5] la vise avec 2 octets de decalage). */
+    private int auxBase() {
+        return pointer(WALL_GRID) + WIDTH * HEIGHT * 2;
+    }
+
+    public Palette palette() {
+        return Palette.read0rgb(data, pointer(PALETTE_POINTER));
+    }
+
+    /** Mot de la grille des murs ; {@code x} = colonne 0-255, {@code y} = rangee 0-127. */
+    public int wallCell(int x, int y) {
+        check(x, y);
+        return Bytes.u16(data, pointer(WALL_GRID) + 2 * (y * WIDTH + x));
+    }
+
+    /** Numero de zone de la case (seconde grille ; nul sur les murs). */
+    public int auxCell(int x, int y) {
+        check(x, y);
+        return Bytes.u16(data, auxBase() + 2 * (y * WIDTH + x));
+    }
+
+    public static boolean isSolid(int cell) {
+        return (cell & 0x8000) != 0;
+    }
+
+    /** Mur visible portant une bande de texture. */
+    public static boolean isTexturedWall(int cell) {
+        return isSolid(cell) && (cell & 0x0200) != 0;
+    }
+
+    public static boolean isBlocked(int cell) {
+        return (cell & 0x0800) != 0;
+    }
+
+    /** Bande de LevelNN.Walls d'un mur visible. */
+    public static int wallStrip(int cell) {
+        return cell & 0xFF;
+    }
+
+    /** Numero (deux chiffres) du niveau dont ce niveau prend le fichier donne. */
+    public String borrowedLevel(Borrowed kind) {
+        int o = pointer(HEADER) + BORROW_OFFSET + 2 * kind.ordinal();
+        return new String(data, o, 2, StandardCharsets.US_ASCII);
+    }
+
+    public Start playerStart() {
+        int o = pointer(HEADER);
+        return new Start(Bytes.u16(data, o + 2), Bytes.u16(data, o + 4), Bytes.u16(data, o));
+    }
+
+    public List<Enemy> enemies() {
+        int o = pointer(ENEMIES);
+        Bytes.require(data, o, 2, file.name() + " ennemis");
+        int n = Bytes.u16(data, o);
+        Bytes.require(data, o + 2, 6 * n, file.name() + " ennemis");
+        List<Enemy> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int r = o + 2 + 6 * i;
+            int cell = Bytes.u16(data, r + 2);
+            out.add(new Enemy(Bytes.u16(data, r), cell >> 8, cell & 0xFF, Bytes.u16(data, r + 4)));
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    public List<Placement> placements() {
+        List<Placement> out = new ArrayList<>();
+        int o = pointer(PLACEMENTS);
+        while (true) {
+            Bytes.require(data, o, 2, file.name() + " liste des objets");
+            if (Bytes.u16(data, o) == 0xFFFF) {
+                break;
+            }
+            Bytes.require(data, o, 4, file.name() + " liste des objets");
+            int row = Bytes.u8(data, o);
+            int col = Bytes.u8(data, o + 1);
+            int type = Bytes.u16(data, o + 2);
+            o += 4;
+            int params = -1;
+            if ((type >> 8) == 0x0D) {
+                Bytes.require(data, o, 4, file.name() + " liste des objets");
+                params = Bytes.s32(data, o);
+                o += 4;
+            }
+            if (row >= HEIGHT) {
+                throw new GsFormatException(file.name() + " : objet en rangee " + row);
+            }
+            out.add(new Placement(row, col, type, params));
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    private static void check(int x, int y) {
+        if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) {
+            throw new IndexOutOfBoundsException("cellule " + x + "," + y);
+        }
+    }
+}
