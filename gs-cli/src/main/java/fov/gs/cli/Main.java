@@ -3,6 +3,7 @@ package fov.gs.cli;
 import fov.gs.data.FloorTextures;
 import fov.gs.data.GsFile;
 import fov.gs.data.GsFormatException;
+import fov.gs.data.AlphaTables;
 import fov.gs.data.ObjectFrames;
 import fov.gs.data.IndexedImage;
 import fov.gs.data.LevelMap;
@@ -145,28 +146,17 @@ public final class Main {
                         fl.size(), ce.size(), all.size());
             }
 
+            // images melangees au decor (explosions, halos) : couleur et opacite tirees de la
+            // table LevelNN.Alpha que designe l'octet d'en-tete de l'image, comme dans le moteur
+            Path alphaPath = dir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.ALPHA) + ".Alpha");
+            AlphaTables alpha = Files.exists(alphaPath) ? new AlphaTables(GsFile.read(alphaPath)) : null;
             Path objectsPath = dir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.OBJECTS) + ".Objects");
             if (Files.exists(objectsPath)) {
-                ObjectFrames objects = new ObjectFrames(GsFile.read(objectsPath));
-                Path objOut = levelOut.resolve("objects");
-                Files.createDirectories(objOut);
-                List<ObjectFrames.Frame> frames = new ArrayList<>();
-                int rejected = 0;
-                for (int i = 0; i < objects.entries(); i++) {
-                    if (!objects.exists(i)) {
-                        continue;
-                    }
-                    try {
-                        ObjectFrames.Frame f = objects.frame(i);
-                        writeArgb(List.of(f), 1, pal, objOut.resolve(String.format(Locale.ROOT, "frame%03x.png", i)));
-                        frames.add(f);
-                    } catch (GsFormatException e) {
-                        rejected++;
-                    }
-                }
-                writeArgb(frames, 16, pal, levelOut.resolve("objects-sheet.png"));
-                System.out.printf(Locale.ROOT, "%s : %d images de sprites%s%n", level, frames.size(),
-                        rejected > 0 ? " (" + rejected + " entrees illisibles)" : "");
+                extractSprites(new ObjectFrames(GsFile.read(objectsPath)), pal, alpha, levelOut, "objects", level);
+            }
+            Path explodePath = dir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.EXPLODE) + ".Explode");
+            if (Files.exists(explodePath)) {
+                extractSprites(new ObjectFrames(GsFile.read(explodePath)), pal, alpha, levelOut, "explode", level);
             }
 
             Path samplesPath = dir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.SAMPLES) + ".Samples");
@@ -317,12 +307,37 @@ public final class Main {
         }
     }
 
+    /** Images d'un fichier de sprites (Objects ou Explode) : une PNG par image et une planche. */
+    private static void extractSprites(ObjectFrames sprites, Palette pal, AlphaTables alpha, Path levelOut,
+            String kind, String level) throws IOException {
+        Path out = levelOut.resolve(kind);
+        Files.createDirectories(out);
+        List<ObjectFrames.Frame> frames = new ArrayList<>();
+        int rejected = 0;
+        for (int i = 0; i < sprites.entries(); i++) {
+            if (!sprites.visible(i)) {
+                continue;
+            }
+            try {
+                ObjectFrames.Frame f = sprites.frame(i);
+                writeArgb(List.of(f), 1, pal, alpha, out.resolve(String.format(Locale.ROOT, "frame%03x.png", i)));
+                frames.add(f);
+            } catch (GsFormatException e) {
+                rejected++;
+            }
+        }
+        writeArgb(frames, 16, pal, alpha, levelOut.resolve(kind + "-sheet.png"));
+        System.out.printf(Locale.ROOT, "%s : %d images (%s)%s%n", level, frames.size(), kind,
+                rejected > 0 ? " (" + rejected + " entrees illisibles)" : "");
+    }
+
     /**
      * PNG RGBA d'une ou plusieurs images de sprites, en grille ; les pixels transparents
-     * le restent, le fond des cases d'une planche est gris fonce.
+     * le restent, le fond des cases d'une planche est gris fonce. Une image melangee au
+     * decor (octet de table non nul) prend la couleur et l'opacite equivalentes a sa table.
      */
-    private static void writeArgb(List<ObjectFrames.Frame> frames, int columns, Palette pal, Path file)
-            throws IOException {
+    private static void writeArgb(List<ObjectFrames.Frame> frames, int columns, Palette pal, AlphaTables alpha,
+            Path file) throws IOException {
         if (frames.isEmpty()) {
             return;
         }
@@ -349,13 +364,27 @@ public final class Main {
         for (int i = 0; i < frames.size(); i++) {
             IndexedImage img = frames.get(i).image();
             boolean[] opaque = frames.get(i).opaque();
+            int table = frames.get(i).flags() & 0xFF;
+            boolean blended = table != 0 && alpha != null && alpha.exists(table);
+            AlphaTables.Blend[] cache = new AlphaTables.Blend[256];
             // ancrage en bas de la case : les sprites reposent sur le sol
             int ox = (i % cols) * cw + (cw - pad - img.width()) / 2;
             int oy = (i / cols) * ch + (ch - pad - img.height());
             for (int y = 0; y < img.height(); y++) {
                 for (int x = 0; x < img.width(); x++) {
-                    if (opaque[y * img.width() + x]) {
-                        bi.setRGB(ox + x, oy + y, 0xFF000000 | pal.rgb(img.index(x, y)));
+                    if (!opaque[y * img.width() + x]) {
+                        continue;
+                    }
+                    int s = img.index(x, y);
+                    if (blended) {
+                        if (cache[s] == null) {
+                            cache[s] = alpha.fit(table, s, pal);
+                        }
+                        // sur une planche, composer (prémultiplié) sur le fond gris
+                        bi.setRGB(ox + x, oy + y, single ? cache[s].straightArgb()
+                                : over(cache[s], bi.getRGB(ox + x, oy + y)));
+                    } else {
+                        bi.setRGB(ox + x, oy + y, 0xFF000000 | pal.rgb(s));
                     }
                 }
             }
@@ -363,6 +392,15 @@ public final class Main {
         if (!ImageIO.write(bi, "png", file.toFile())) {
             throw new IOException("Pas d'encodeur PNG pour " + file);
         }
+    }
+
+    private static int over(AlphaTables.Blend b, int below) {
+        int out = 0xFF000000;
+        for (int sh = 0; sh <= 16; sh += 8) {
+            int c = (b.premultiplied() >> sh & 0xFF) + (below >> sh & 0xFF) * (255 - b.alpha()) / 255;
+            out |= Math.min(255, c) << sh;
+        }
+        return out;
     }
 
     /** PNG a palette : les index d'origine sont conserves tels quels. */

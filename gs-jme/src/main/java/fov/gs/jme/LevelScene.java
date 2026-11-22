@@ -1242,10 +1242,11 @@ final class LevelScene {
                 // Image melangee au decor par la table LevelNN.Alpha designee par son octet
                 // d'en-tete, reproduite par un melange alpha ajuste sur la table.
                 Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+                // texture en couleurs prémultipliées : les tables presque additives (feu)
+                // gardent leur teinte ; pas de seuil d'alpha, un pixel additif a alpha ~ 0
                 m.setTexture("ColorMap", Textures.blended(fr, level.palette(), level.alpha(), table));
-                m.setFloat("AlphaDiscardThreshold", 0.02f);
                 RenderState rs = m.getAdditionalRenderState();
-                rs.setBlendMode(RenderState.BlendMode.Alpha);
+                rs.setBlendMode(RenderState.BlendMode.PremultAlpha);
                 rs.setDepthWrite(false);
                 rs.setFaceCullMode(RenderState.FaceCullMode.Off);
                 return m;

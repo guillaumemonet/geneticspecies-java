@@ -14,15 +14,40 @@ package fov.gs.data;
  * (index 128 a 143) eclaircissent le decor vers le blanc, comme dans le jeu.
  *
  * <p>Un GPU ne sait pas appliquer une table arbitraire ; {@link #fit} en donne
- * l'equivalent lineaire le plus proche : T[s][d] ~ alpha * C + (1 - alpha) * d.
+ * l'equivalent lineaire le plus proche : T[s][d] ~ P + (1 - alpha) * d, ou P est la
+ * couleur prémultipliée (alpha * C). Beaucoup de tables (feu, explosions) sont presque
+ * additives : alpha ~ 0 et P garde toute la teinte ; il faut donc melanger en alpha
+ * prémultiplié et ne pas rediviser P par alpha, sous peine d'ecreter la couleur (le feu
+ * orange devenait olive).
  */
 public final class AlphaTables {
 
     public static final int ENTRIES = 16;
     public static final int TABLE = 256 * 256;
 
-    /** Couleur {@code 0xRRGGBB} et opacite 0-255 equivalentes a un index de sprite. */
-    public record Blend(int rgb, int alpha) {
+    /**
+     * Equivalent d'un index de sprite : couleur prémultipliée {@code premultiplied}
+     * (0xRRGGBB, P), opacite 0-255 (alpha), et couleur droite {@code rgb} = P / alpha
+     * ecretee, pour les usages sans alpha prémultiplié.
+     */
+    public record Blend(int rgb, int alpha, int premultiplied) {
+
+        /**
+         * Version alpha droit pour une image PNG : opacite relevee au besoin pour que la
+         * couleur tienne sans ecretage ; posee sur du noir, elle redonne exactement P.
+         */
+        public int straightArgb() {
+            int max = Math.max(premultiplied >> 16 & 0xFF, Math.max(premultiplied >> 8 & 0xFF, premultiplied & 0xFF));
+            int a = Math.max(alpha, max);
+            if (a == 0) {
+                return 0;
+            }
+            int out = a << 24;
+            for (int sh = 16; sh >= 0; sh -= 8) {
+                out |= Math.min(255, Math.round((premultiplied >> sh & 0xFF) * 255f / a)) << sh;
+            }
+            return out;
+        }
     }
 
     private final GsFile file;
@@ -85,15 +110,15 @@ public final class AlphaTables {
         }
         double beta = var == 0 ? 0 : Math.max(0, Math.min(1, cov / var));
         double alpha = 1 - beta;
-        if (alpha < 1e-3) {
-            return new Blend(0, 0);
-        }
         int rgb = 0;
+        int pre = 0;
         for (int ch = 0; ch < 3; ch++) {
-            double c = (mt[ch] - beta * md[ch]) / alpha;
-            rgb = rgb << 8 | (int) Math.round(Math.max(0, Math.min(255, c)));
+            double p = Math.max(0, Math.min(255, mt[ch] - beta * md[ch]));
+            pre = pre << 8 | (int) Math.round(p);
+            double c = alpha < 1e-3 ? 0 : p / alpha;
+            rgb = rgb << 8 | (int) Math.round(Math.min(255, c));
         }
-        return new Blend(rgb, (int) Math.round(alpha * 255));
+        return new Blend(rgb, (int) Math.round(alpha * 255), pre);
     }
 
     private static int channel(int rgb, int ch) {

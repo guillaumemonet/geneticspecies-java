@@ -70,7 +70,7 @@ final class Textures {
                     b = tables.fit(entry, s, pal);
                     cache[s] = b;
                 }
-                int c = b.rgb();
+                int c = b.premultiplied();
                 buf.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) b.alpha());
             }
         }
