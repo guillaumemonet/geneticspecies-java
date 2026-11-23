@@ -10,6 +10,8 @@ MaterialDef Shade {
         // distance (en cases) couverte par la table
         Float MaxDistance
         Vector2 FrustumNearFar
+        // reglage brightness (-48 a 48)
+        Float Brightness : 0
     }
 
     Technique {
