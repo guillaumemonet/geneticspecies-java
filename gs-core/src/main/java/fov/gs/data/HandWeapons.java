@@ -46,20 +46,35 @@ public final class HandWeapons {
      * +0x00 degats d'un projectile qui touche (retires a la resistance de la cible)
      * +0x02 delai entre deux tirs (ticks a 50 Hz)        +0x04 munitions
      * +0x08 coups par chargeur (0 = sans), +0x26 delai de rechargement
-     * +0x0E vitesse du projectile, +0x12 duree de vie   +0x18 degats d'energie
+     * +0x0A angle de depart du projectile (0x600 par tour : arme tenue a droite si positif)
+     * +0x0E vitesse du projectile, +0x12 duree de vie (en sous-pas)
+     * +0x11 periode des images de la trainee, +0x14 trainee tant que la duree restante est
+     * en dessous, +0x16 non nul : le projectile s'eteint sans exploser au bout de sa course
+     * +0x18 degats d'energie   +0x1F rayon du bruit de l'impact
      * +0x28 objet consomme quand les munitions s'epuisent  +0x2A munitions illimitees
      * </pre>
      * Les codes de triche du jeu mettent +0x00 a 0x3FFF et +0x04 a 0x7CFF ($600AC).
      */
     public record Weapon(int item, int damage, int delay, int ammo, int magazine, int reload, int speed,
-            int lifetime, int energyDamage, boolean consumable, boolean unlimited) {
+            int lifetime, int energyDamage, boolean consumable, boolean unlimited, int angle, int trailPeriod,
+            int trailLimit, boolean fizzles, int noise) {
+
+        /** Longueur d'un sous-pas en cases : 128 unites de vitesse = 1 case ($57618). */
+        public static final float CELLS_PER_SPEED = 1f / 128f;
 
         /**
-         * Portee en cases du projectile : min(vitesse, 128) / 256 case par tick pendant sa
-         * duree (+0x12 ticks), le jeu bornant la vitesse a 128 ($53C98).
+         * Portee en cases du projectile : la vitesse d'un tick est decoupee en sous-pas de
+         * 128 au plus, 128 = 1 case (table de sinus $144F8 d'amplitude 0x7FFF, 64 unites par
+         * case) ; la duree (+0x12) compte les sous-pas. A vitesse nulle (mine), il reste sur
+         * place. Le tir du joueur part en plus a 90 unites devant lui.
          */
         public float range() {
-            return Math.min(speed, 128) / 256f * lifetime;
+            return (float) speed / substeps() * CELLS_PER_SPEED * lifetime;
+        }
+
+        /** Sous-pas par tick de 1/50 s ($5777A : vitesse decomptee par 128). */
+        public int substeps() {
+            return Math.max(1, (speed + 127) / 128);
         }
 
         /** Delai entre deux tirs en secondes. */
@@ -80,7 +95,9 @@ public final class HandWeapons {
         }
         return new Weapon(item, damage, delay, weaponWord(item, 0x04), weaponWord(item, 0x08),
                 weaponWord(item, 0x26), weaponWord(item, 0x0E), weaponWord(item, 0x12), weaponWord(item, 0x18),
-                weaponWord(item, 0x28) != 0, weaponWord(item, 0x2A) != 0);
+                weaponWord(item, 0x28) != 0, weaponWord(item, 0x2A) != 0, (short) weaponWord(item, 0x0A),
+                weaponWord(item, 0x10) & 0xFF, (short) weaponWord(item, 0x14), weaponWord(item, 0x16) != 0,
+                weaponWord(item, 0x1E) & 0xFF);
     }
 
     /** Image d'arme : pixels recadres et leur position dans la vue (coin haut gauche). */

@@ -3,7 +3,11 @@ package fov.gs.data;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Un niveau pret a l'emploi : plan, palette et ressources, lus en memoire depuis le
@@ -54,6 +58,7 @@ public final class Level {
                 new SampleBank(borrowed(dataDir, map, LevelMap.Borrowed.SAMPLES, "Samples")),
                 new AlphaTables(borrowed(dataDir, map, LevelMap.Borrowed.ALPHA, "Alpha")));
         level.alpha.setTrueColor(trueColor(dataDir));
+        level.dataDir = dataDir;
         Path explodePath = dataDir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.EXPLODE) + ".Explode");
         if (Files.exists(explodePath)) {
             level.explode = new ObjectFrames(GsFile.read(explodePath));
@@ -88,12 +93,74 @@ public final class Level {
      * entrees 0 a 0x7FF de Explode, que le jeu recopie dans la table d'Objects ($5E208).
      */
     public ObjectFrames spritesFor(int n) {
-        return n >= EXPLODE_FIRST && n < EXPLODE_END && explode != null ? explode : objects;
+        ObjectFrames f = n >= EXPLODE_FIRST && n < EXPLODE_END ? explodeFor((n - EXPLODE_FIRST) / 64) : null;
+        return f != null ? f : objects;
     }
 
     /** Numero local de l'image {@code n} dans {@link #spritesFor(int)}. */
     public int spriteIndex(int n) {
-        return n >= EXPLODE_FIRST && n < EXPLODE_END && explode != null ? n - EXPLODE_FIRST : n;
+        return n >= EXPLODE_FIRST && n < EXPLODE_END && explodeFor((n - EXPLODE_FIRST) / 64) != null
+                ? n - EXPLODE_FIRST : n;
+    }
+
+    /**
+     * Explode qui porte le bloc de 64 images {@code block} (projectile de l'arme n = bloc n).
+     * Le jeu ne charge que l'Explode du niveau : une arme dont le projectile n'y figure pas
+     * ne tire pas ($53BAC). Le moteur prend alors le bloc dans un autre LevelNN.Explode,
+     * pour les armes rapportees d'un autre niveau ou donnees par « give all ».
+     */
+    private synchronized ObjectFrames explodeFor(int block) {
+        if (explodeFallback.containsKey(block)) {
+            return explodeFallback.get(block);
+        }
+        ObjectFrames f = explode != null && hasBlock(explode, block) ? explode : null;
+        if (f == null && explode != null) {
+            for (ObjectFrames other : allExplodes(dataDir)) {
+                if (hasBlock(other, block)) {
+                    f = other;
+                    break;
+                }
+            }
+        }
+        if (f == null) {
+            f = explode;
+        }
+        explodeFallback.put(block, f);
+        return f;
+    }
+
+    private final Map<Integer, ObjectFrames> explodeFallback = new HashMap<>();
+    private Path dataDir;
+    private static final Map<Path, List<ObjectFrames>> ALL_EXPLODES = new HashMap<>();
+
+    private static boolean hasBlock(ObjectFrames of, int block) {
+        try {
+            return of.descriptor(block * 64) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Tous les LevelNN.Explode du dossier, lus une fois. */
+    private static synchronized List<ObjectFrames> allExplodes(Path dir) {
+        if (dir == null) {
+            return List.of();
+        }
+        return ALL_EXPLODES.computeIfAbsent(dir.toAbsolutePath().normalize(), d -> {
+            List<ObjectFrames> list = new ArrayList<>();
+            try (var files = Files.list(d)) {
+                for (Path p : files.filter(f -> f.getFileName().toString().endsWith(".Explode")).sorted().toList()) {
+                    try {
+                        list.add(new ObjectFrames(GsFile.read(p)));
+                    } catch (IOException | RuntimeException e) {
+                        // fichier illisible : ignore
+                    }
+                }
+            } catch (IOException e) {
+                // dossier illisible : pas de secours
+            }
+            return list;
+        });
     }
 
     /** Premiere image de Explode dans la numerotation d'Objects ; projectile de l'arme n = 0x100 + 64 n. */
