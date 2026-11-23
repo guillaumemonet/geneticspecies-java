@@ -483,6 +483,26 @@ class FormatsTest {
             assertTrue(hands.has(w, 0) && hands.has(w, 2), "niveau " + lv + " : arme " + w);
         }
 
+        // graphe de deplacement des ennemis : la matrice des prochains sauts mene toujours
+        // a destination, et aucun noeud n'est dans un mur
+        for (String lv : java.util.List.of("01", "12", "38")) {
+            LevelMap gm = new LevelMap(GsFile.read(dir.resolve("Level" + lv + ".Map")));
+            int count = gm.nodeCount();
+            assertTrue(count > 20, "niveau " + lv + " : " + count + " noeuds");
+            for (int s = 1; s <= count; s += 7) {
+                for (int t = 1; t <= count; t += 3) {
+                    int cur = s;
+                    for (int steps = 0; cur != t && steps < 400; steps++) {
+                        cur = gm.nextHop(t, cur);
+                        assertTrue(cur != 0, "niveau " + lv + " : pas de saut de " + s + " vers " + t);
+                    }
+                    assertEquals(t, cur);
+                }
+                int c = gm.nodeCell(s);
+                assertFalse(LevelMap.isSolid(gm.wallCell(c & 0xFF, c >> 8)), "noeud " + s + " dans un mur");
+            }
+        }
+
         // sequence de fin : 6 pages (la derniere « GAME OVER »), generique sur fond gris
         Path fe = Outro.locate(dir);
         assertTrue(fe != null, "LevelFE.Objects");

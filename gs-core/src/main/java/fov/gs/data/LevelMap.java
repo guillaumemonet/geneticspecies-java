@@ -20,11 +20,14 @@ import java.util.List;
  *  [3] palette, 256 x 0RGB
  *  [4] ennemis : WORD nombre, puis par ennemi WORD type (0x900 + 64 k, premiere image
  *      de l'ennemi dans Objects), WORD cellule (rangee << 8 | colonne), WORD angle
- *  [5] seconde grille 256 x 128 mots : numero de zone de chaque case. Le code s'en sert
- *      pour les ennemis ($57B94) : le numero indexe la table de listes en +0x420 de la
- *      charge utile, listes d'octets (zones voisines ?) terminees par 0
- *  [6], [7] et la suite de la table : non identifies
+ *  [5] seconde grille 256 x 128 mots : numero de zone de chaque case ($57B94)
+ *  [7] matrice des prochains sauts du graphe de deplacement des ennemis : octet
+ *      [destination * pas + noeud courant] = noeud suivant (0 = aucun) ($58620)
+ *  [8 + n] noeud n du graphe (1 a nombre de noeuds) : WORD case ($56492)
+ *  [0x108 + z] noeuds de la zone z, octets termines par 0 ($56496)
+ *  [6] : non identifie
  * </pre>
+ * L'en-tete donne en +0x64 le nombre de noeuds et en +0x66 le pas de la matrice ($5E438).
  *
  * L'en-tete du niveau commence par des enregistrements (angle, x * 64, z * 64) ; le
  * premier est le depart du joueur (il tombe sur une case libre dans les 19 niveaux).
@@ -54,6 +57,9 @@ public final class LevelMap {
     private static final int HEADER = 1;
     private static final int PLACEMENTS = 2;
     private static final int ENEMIES = 4;
+    private static final int HOPS = 7;
+    private static final int NODES = 8;
+    private static final int ZONE_NODES = 0x108;
     private static final int AUX_GRID = 5;
     private static final int BORROW_OFFSET = 0x22;
 
@@ -113,6 +119,45 @@ public final class LevelMap {
         Bytes.require(data, pointer(WALL_GRID), WIDTH * HEIGHT * 2, file.name() + " grille des murs");
         Bytes.require(data, auxBase(), WIDTH * HEIGHT * 2, file.name() + " seconde grille");
         Bytes.require(data, pointer(HEADER), 0x78, file.name() + " en-tete du niveau");
+    }
+
+    /** Nombre de noeuds du graphe de deplacement des ennemis (en-tete +0x64). */
+    public int nodeCount() {
+        return Bytes.u16(data, pointer(HEADER) + 0x64);
+    }
+
+    /** Case (rangee << 8 | colonne) du noeud n (1 a {@link #nodeCount()}), -1 s'il manque. */
+    public int nodeCell(int n) {
+        int e = NODES + n;
+        if (n < 1 || n > nodeCount() || e >= file.tableEntries() || file.pointer(e) == -1) {
+            return -1;
+        }
+        return Bytes.u16(data, file.pointer(e));
+    }
+
+    /** Noeud suivant sur le chemin du noeud {@code current} vers {@code dest}, 0 s'il n'y en a pas. */
+    public int nextHop(int dest, int current) {
+        int stride = Bytes.u16(data, pointer(HEADER) + 0x66);
+        int o = pointer(HOPS) + dest * stride + current;
+        return o < data.length ? data[o] & 0xFF : 0;
+    }
+
+    /** Zone de la case (grille [5]). */
+    public int zone(int x, int y) {
+        return auxCell(x, y);
+    }
+
+    /** Noeuds de la zone {@code z} (liste [0x108 + z]). */
+    public List<Integer> zoneNodes(int z) {
+        int e = ZONE_NODES + z;
+        if (z <= 0 || e >= file.tableEntries() || file.pointer(e) == -1) {
+            return List.of();
+        }
+        List<Integer> out = new ArrayList<>();
+        for (int o = file.pointer(e); o < data.length && data[o] != 0; o++) {
+            out.add(data[o] & 0xFF);
+        }
+        return out;
     }
 
     private int pointer(int i) {

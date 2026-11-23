@@ -84,7 +84,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | Fichier | Contenu | État |
 |---|---|---|
 | en-tête commun | `Genetic_Species.` + nom, table de pointeurs relogés, deux sommes de contrôle | complet, sommes vérifiées sur tous les fichiers |
-| `LevelNN.Map` | grille 256 × 128 des murs, zones et graphe de navigation, objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie |
+| `LevelNN.Map` | grille 256 × 128 des murs, zones, graphe de déplacement des ennemis (nœuds en entrées 8+n, nœuds par zone en 0x108+z, matrice des prochains sauts en entrée 7), objets placés, ennemis, départ du joueur, palette, réglages du niveau, fichiers empruntés à d'autres niveaux | en grande partie ; graphe vérifié sur les 19 niveaux |
 | `LevelNN.Walls` | 64 textures 128 × 128 en bandes de 32 colonnes ; murs animés ; textures d'interrupteurs | complet |
 | `LevelNN.Floors` | sol (entrées 0-15) et plafond (16-31) : variantes par zone, animation | complet |
 | `LevelNN.Objects` | sprites en colonnes RLE dans une boîte de 128 lignes ; fiches d'objets (animation au repos, destruction, résistance) ; ennemis par blocs de 64 (8 directions × 8 poses) avec leur fiche (résistance, mort, dégâts) ; portes et panneaux `0xD00`+ avec leurs images d'ouverture ; sons de chaque objet par événement (ouverture, fermeture, destruction…) | images, fiches d'objets, portes ; fiches d'ennemis partielles |
@@ -160,13 +160,14 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Fermeture automatique des portes avec leur son
 - [x] Premier combat : tir, ennemis touchés et tués (poses du jeu), objets destructibles
 - [x] Ennemis : poste, alerte au bruit, vue, poursuite, tir (dégâts lus dans leur fiche) ; santé du joueur
-- [x] Recherche de chemin (champ de distances sur la grille ; le graphe d'origine reste à décoder)
+- [x] Recherche de chemin pour la poursuite (champ de distances sur la grille)
 - [x] Objets à ramasser : soins, énergie, inventaire de 3 places (classe +0x22 de la fiche)
 - [x] Arme en main : celle du corps incarné, images de repos et de tir ; touches 1 à 4 pour l'arme du corps ou un objet ramassé
 - [x] Scripts des niveaux : portes verrouillées, cartes d'accès (« objet en main » devant la porte), corps incarné, interrupteurs, briefings et messages (Entrée pour continuer), minuteries et variables
 - [x] Scripts : ordres aux ennemis (inactif, passif, garde qui tient sa position et tire à vue, attaque immédiate)
 - [x] Scripts : sources sonores d'ambiance (action 21 : objets dynamiques 0xD80+ dont la table de sons 0xDA0 donne le son en boucle)
-- [ ] Scripts : sauvegarde, patrouilles, sons ponctuels ; caractéristiques des armes ; interface
+- [x] Errance des ennemis par le graphe de la carte (nœuds, zones, matrice des prochains sauts), comme l'état 0 du jeu
+- [ ] Scripts : sauvegarde, sons ponctuels, état des niveaux revisités ; caractéristiques des armes ; interface
 
 ## Crédits
 
