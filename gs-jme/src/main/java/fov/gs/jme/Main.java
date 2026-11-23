@@ -71,6 +71,8 @@ public final class Main extends SimpleApplication {
     private BitmapText healthText;
     /** Resistance du joueur : force du corps incarne x multiplicateur du niveau (+0x40). */
     private int maxHealth = 100;
+    /** Vrai au debut d'une partie ou apres la mort : sante pleine au prochain niveau. */
+    private boolean fullHealth = true;
     private int health = 100;
     private fov.gs.data.HandWeapons hands;
     /** Munitions de chaque arme (le jeu les tient dans ses fiches d'armes, +0x04). */
@@ -462,8 +464,12 @@ public final class Main extends SimpleApplication {
         } catch (RuntimeException e) {
             System.err.println("Corps du joueur illisible : " + e.getMessage());
         }
+        // le corps garde ses blessures d'un niveau a l'autre ; la resistance n'est recalculee
+        // qu'en changeant de corps ($5E9F0) : on garde les degats subis, a l'echelle du niveau
+        int damage = fullHealth ? 0 : Math.max(0, maxHealth - health);
         maxHealth = Math.max(1, strength * Math.max(1, lvl.map().playerToughness()));
-        health = maxHealth;
+        health = Math.max(1, maxHealth - damage);
+        fullHealth = false;
         if (scene != null && hands != null) {
             scene.applyWeapons(hands);
         }
@@ -513,6 +519,7 @@ public final class Main extends SimpleApplication {
 
     private void changeLevel(int step) {
         bodyWeapon = -1;
+        fullHealth = true;
         int i = levels.indexOf(level.number());
         String next = levels.get(Math.floorMod(i + step, levels.size()));
         try {
@@ -907,6 +914,7 @@ public final class Main extends SimpleApplication {
         ammo.clear();
         energy = 0;
         bodyWeapon = -1;
+        fullHealth = true;
         java.util.Arrays.fill(scriptVars, 0);
         scriptLong[0] = 0;
         selected = 0;
@@ -1554,6 +1562,7 @@ public final class Main extends SimpleApplication {
             respawnT -= tpf;
             if (respawnT < 0) {
                 try {
+                    fullHealth = true;
                     showLevel(Level.load(data, level.number()));
                 } catch (IOException e) {
                     System.err.println("Redemarrage impossible : " + e.getMessage());
