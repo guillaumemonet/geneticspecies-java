@@ -54,6 +54,10 @@ sonde de transfert, antislash pour regarder derrière soi, F10 pour la pause, Ve
 En plus : ZQSD/WASD, souris pour regarder, clic gauche ou Ctrl pour tirer, clic droit ou B pour la
 sonde, 1 à 3 comme F1 à F3, E comme Espace. Entrée : continuer après un message de mission.
 F5 : sauvegarder, F9 : reprendre (la mort ramène au dernier point de contrôle ou BioShifter).
+Débogage (pas dans le jeu) : F11 mode dieu (aucun dégât), F12 « give all » (santé pleine, tous les
+objets du niveau, munitions au maximum, inventaire sans limite) ; les mêmes en codes « god » et
+« giveall » dans « level code », ou au lancement `-Dgs.god=true`, `-Dgs.giveall=true`. Molette :
+objet suivant / précédent.
 Langue des messages et briefings : `-Dgs.langue=French` (anglais par défaut).
 Vue toujours horizontale, comme le jeu. Vol libre sans collisions : `-Dgs.fly=true` puis F (débogage). Page suivante / précédente : changer de niveau.
 Échap : menu du jeu (exit to os, level code, load saved game, quit game, return to game) ; Échap + ~ : sortie rapide.
