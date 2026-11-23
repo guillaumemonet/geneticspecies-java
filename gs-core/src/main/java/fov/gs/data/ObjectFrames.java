@@ -172,10 +172,14 @@ public final class ObjectFrames {
     }
 
     public static final int SOUND_TABLES = 0xDA0;
+    /** Tables de sons de LevelNN.Explode (entrees 0x800 a 0x805). */
+    public static final int EXPLODE_SOUND_TABLES = 0x800;
 
     /** Son joue par l'objet {@code number} lors de l'evenement, 0 si aucun. */
     public int sound(SoundEvent event, int number) {
-        int entry = SOUND_TABLES + event.ordinal();
+        // Objects : tables en 0xDA0 ; Explode : en 0x800, un octet par image de projectile
+        int base = file.tableEntries() >= SOUND_TABLES + SoundEvent.values().length ? SOUND_TABLES : EXPLODE_SOUND_TABLES;
+        int entry = base + event.ordinal();
         if (entry >= file.tableEntries() || number < 0 || number >= file.tableEntries()) {
             return 0;
         }

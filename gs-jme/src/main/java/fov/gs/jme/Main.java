@@ -97,6 +97,9 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    /** Etats des niveaux quittes, et des scripts d'etape (communs aux niveaux d'une dizaine). */
+    private final java.util.Map<String, GameSave.LevelMemory> memory = new java.util.HashMap<>();
+    private final java.util.Map<String, byte[]> stageMemory = new java.util.HashMap<>();
     /** Essais : -Dgs.report=secondes affiche les deplacements des ennemis apres ce temps. */
     private float reportT = Float.parseFloat(System.getProperty("gs.report", "0"));
     // scripts des niveaux (fichiers StageNN) : variables globales du jeu, gardees d'un niveau a l'autre
@@ -119,6 +122,8 @@ public final class Main extends SimpleApplication {
     /** Objets que le corps peut utiliser : bit n = objet d'inventaire n (fiche +0x32). */
     private long bodyItems = 0xFFFFFFFFL;
     private HandWeaponView weaponView;
+    /** Interface a la police d'origine ; sinon la ligne de texte de secours. */
+    private Hud hudView;
     /** Arme du corps incarne (objet d'inventaire 0-31), -1 = a lire dans le niveau. */
     private int bodyWeapon = -1;
     /** Emplacement choisi : 0 = arme du corps, 1 a 3 = inventaire (touches 1 a 4). */
@@ -199,6 +204,16 @@ public final class Main extends SimpleApplication {
         } catch (IOException | RuntimeException e) {
             System.err.println("Armes en main illisibles : " + e.getMessage());
         }
+        try {
+            fov.gs.data.HudFont font = fov.gs.data.HudFont.read(data);
+            if (font != null) {
+                hudView = new Hud(font, assetManager, cam.getWidth(), cam.getHeight());
+                guiNode.attachChild(hudView.node());
+                healthText.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Police de l'interface illisible : " + e.getMessage());
+        }
 
         showLevel(level);
         String camProp = System.getProperty("gs.cam");
@@ -216,6 +231,17 @@ public final class Main extends SimpleApplication {
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
         inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
         inputManager.addMapping("Partir", new KeyTrigger(KeyInput.KEY_RETURN));
+        inputManager.addMapping("Sauver", new KeyTrigger(KeyInput.KEY_F5));
+        inputManager.addMapping("Reprendre", new KeyTrigger(KeyInput.KEY_F9));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (pressed && outro == null) {
+                if (name.equals("Sauver")) {
+                    saveGame("F5");
+                } else {
+                    loadGame();
+                }
+            }
+        }, "Sauver", "Reprendre");
         int[] slotKeys = {KeyInput.KEY_1, KeyInput.KEY_2, KeyInput.KEY_3, KeyInput.KEY_4};
         for (int i = 0; i < slotKeys.length; i++) {
             final int slot = i;
@@ -294,6 +320,12 @@ public final class Main extends SimpleApplication {
         if (Boolean.getBoolean("gs.use")) {
             System.out.println("Interrupteur actionne au depart : " + scene.useSwitchNear(cam.getLocation(), SWITCH_REACH));
         }
+        if (Boolean.getBoolean("gs.load")) {
+            loadGame();
+        }
+        if (Boolean.getBoolean("gs.save")) {
+            saveGame("essai");
+        }
         if (shot != null && outro == null) {
             hideTextForShot();
         }
@@ -306,6 +338,7 @@ public final class Main extends SimpleApplication {
 
     /** Construit la scene du niveau et place le joueur au point d'arrivee {@code arrival}. */
     private void showLevel(Level lvl, int arrival) {
+        rememberLevel();
         if (sceneRoot != null) {
             rootNode.detachChild(sceneRoot);
         }
@@ -374,6 +407,17 @@ public final class Main extends SimpleApplication {
         }
         closeLiftMenu();
         loadScripts(lvl);
+        GameSave.LevelMemory m = memory.get(lvl.number());
+        if (m != null) {
+            scene.restore(m.scene());
+            if (m.script() != null && levelScript != null) {
+                levelScript = new fov.gs.data.LevelScript(m.script(), scriptVars, scriptLong);
+            }
+        }
+        byte[] st = stageMemory.get(lvl.number().substring(0, 1));
+        if (st != null && stageScript != null) {
+            stageScript = new fov.gs.data.LevelScript(st, scriptVars, scriptLong);
+        }
         hud.setText("Genetic Species - niveau " + lvl.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / "
                 + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter\n" + gpu);
     }
@@ -436,6 +480,7 @@ public final class Main extends SimpleApplication {
             respawnT = 2f;
             healthText.setText("Vous etes mort - le niveau va redemarrer");
             healthText.setColor(ColorRGBA.Red);
+            showMessage("vous etes mort");
         }
     }
 
@@ -453,6 +498,14 @@ public final class Main extends SimpleApplication {
                 + (selected + 1) + "] : " + hand + rounds + "   Inventaire (" + inventory.size() + "/"
                 + INVENTORY_SLOTS + ") : " + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
         healthText.setColor(health > maxHealth * 3 / 10 ? ColorRGBA.Green : ColorRGBA.Orange);
+        if (hudView != null) {
+            List<Integer> items = new ArrayList<>();
+            items.add(bodyWeapon);
+            for (int t : inventory) {
+                items.add(t - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT);
+            }
+            hudView.update(health, w == null || w.unlimited() ? -1 : ammoOf(w), items, selected);
+        }
     }
 
     /**
@@ -651,11 +704,105 @@ public final class Main extends SimpleApplication {
         java.util.Arrays.fill(scriptVars, 0);
         scriptLong[0] = 0;
         selected = 0;
+        memory.clear();
+        stageMemory.clear();
+        level = null;
+        scene = null;
         try {
             showLevel(Level.load(data, levels.get(0)));
         } catch (IOException | RuntimeException e) {
             System.err.println("Nouvelle partie impossible : " + e.getMessage());
         }
+    }
+
+    /** Garde l'etat du niveau courant (portes, objets detruits ou ramasses, murs, script). */
+    private void rememberLevel() {
+        if (scene == null || level == null || outro != null) {
+            return;
+        }
+        memory.put(level.number(), new GameSave.LevelMemory(scene.snapshot(),
+                levelScript == null ? null : levelScript.state()));
+        if (stageScript != null) {
+            stageMemory.put(level.number().substring(0, 1), stageScript.state());
+        }
+    }
+
+    /** Sauvegarde la partie (point de controle d'un script, ou F5). */
+    private void saveGame(String why) {
+        rememberLevel();
+        GameSave g = new GameSave();
+        g.level = level.number();
+        g.x = cam.getLocation().x;
+        g.z = cam.getLocation().z;
+        float[] angles = cam.getRotation().toAngles(null);
+        g.yaw = angles[1];
+        g.health = health;
+        g.energy = energy;
+        g.body = body;
+        g.bodyWeapon = bodyWeapon;
+        g.bodyItems = bodyItems;
+        g.selected = selected;
+        g.inventory.addAll(inventory);
+        g.ammo.putAll(ammo);
+        g.vars = scriptVars.clone();
+        g.longVar = scriptLong[0];
+        g.levels.putAll(memory);
+        g.stages.putAll(stageMemory);
+        try {
+            g.write(GameSave.defaultFile());
+            System.out.println("Partie sauvegardee (" + why + ") : " + GameSave.defaultFile());
+            showMessage("partie sauvegardee");
+        } catch (IOException e) {
+            System.err.println("Sauvegarde impossible : " + e.getMessage());
+        }
+    }
+
+    /** Reprend la partie sauvegardee (F9, ou -Dgs.load=true au depart). */
+    private void loadGame() {
+        java.nio.file.Path file = GameSave.defaultFile();
+        if (!Files.exists(file)) {
+            System.out.println("Aucune partie sauvegardee : " + file);
+            return;
+        }
+        try {
+            GameSave g = GameSave.read(file);
+            Level lvl = Level.load(data, g.level);
+            memory.clear();
+            memory.putAll(g.levels);
+            stageMemory.clear();
+            stageMemory.putAll(g.stages);
+            inventory.clear();
+            inventory.addAll(g.inventory);
+            ammo.clear();
+            ammo.putAll(g.ammo);
+            System.arraycopy(g.vars, 0, scriptVars, 0, scriptVars.length);
+            scriptLong[0] = g.longVar;
+            body = g.body;
+            bodyWeapon = g.bodyWeapon;
+            bodyItems = g.bodyItems;
+            selected = Math.min(g.selected, inventory.size());
+            energy = g.energy;
+            if (scene != null) {
+                scene.stopAllAmbient();
+            }
+            level = null;                              // ne pas ecraser l'etat charge
+            scene = null;
+            showLevel(lvl);
+            levelEntered = false;
+            cam.setLocation(new Vector3f(g.x, LevelScene.EYE_HEIGHT, g.z));
+            cam.setRotation(new Quaternion().fromAngles(0, g.yaw, 0));
+            health = Math.max(1, Math.min(g.health, maxHealth));
+            updateHealth();
+            System.out.println("Partie reprise : niveau " + g.level);
+            showMessage("partie reprise");
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Reprise impossible : " + e.getMessage());
+        }
+    }
+
+    private void showMessage(String text) {
+        messageText.setText(text);
+        messageT = 3f;
     }
 
     /** Scripts du niveau et de l'etape (fichier StageNN), relus a chaque entree dans le niveau. */
@@ -883,6 +1030,11 @@ public final class Main extends SimpleApplication {
         }
 
         @Override
+        public void checkpoint() {
+            saveGame("point de controle");
+        }
+
+        @Override
         public void unsupported(int code, int a, int b) {
             if (reportedActions.add(code)) {
                 System.out.printf(Locale.ROOT, "Script : action %d (%d, %d) non reproduite%n", code, a, b);
@@ -928,7 +1080,8 @@ public final class Main extends SimpleApplication {
     private void hideTextForShot() {
         setDisplayFps(false);
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
-            if ((weaponView == null || child != weaponView.node()) && child != messageText) {
+            if ((weaponView == null || child != weaponView.node()) && child != messageText
+                    && (hudView == null || child != hudView.node())) {
                 child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         }
