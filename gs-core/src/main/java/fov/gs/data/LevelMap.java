@@ -394,6 +394,11 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x3A);
     }
 
+    /** Entree de LevelNN.Alpha du plan portable (WORD +0x30, $52B2C via $56588). */
+    public int mapTable() {
+        return Bytes.u16(data, pointer(HEADER) + 0x30);
+    }
+
     /** Entree de LevelNN.Alpha du fond des menus (WORD +0x32, $5AD2A via $5658C). */
     public int menuBackdropTable() {
         return Bytes.u16(data, pointer(HEADER) + 0x32);

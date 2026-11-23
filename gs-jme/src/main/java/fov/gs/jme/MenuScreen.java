@@ -40,6 +40,10 @@ final class MenuScreen {
 
         /** Le menu se ferme. */
         void closed();
+
+        /** Un ecran s'affiche (ecran 34 : plan de la station dessous). */
+        default void shown(GameMenus.Page page) {
+        }
     }
 
     /** Entree selectionnable d'un ecran. */
@@ -60,7 +64,9 @@ final class MenuScreen {
     private final StringBuilder input = new StringBuilder();
     private boolean waitingKey;
     private int normalTable = 1;
-    private int highlightTable = 3;
+    /** Pave du curseur ($5AB26) : T[0x50] de la table +0x34, en alpha premultiplie. */
+    private com.jme3.math.ColorRGBA cursor = new com.jme3.math.ColorRGBA(0.3f, 0.3f, 0.3f, 0.3f);
+    private com.jme3.asset.AssetManager assets;
 
     MenuScreen(GameMenus menus, GlyphPainter painter, Actions actions, int screenW, int screenH) {
         this.menus = menus;
@@ -79,10 +85,14 @@ final class MenuScreen {
         return page != null;
     }
 
-    /** Couleurs : table des textes, table de l'element choisi (LevelNN.Alpha). */
-    void setTables(int normal, int highlight) {
+    /**
+     * Couleurs : table des textes (LevelNN.Alpha) et pave du curseur pose sur le premier
+     * caractere de l'element choisi ($5AAA8 : table +0x34, ligne 0x50 de $56948).
+     */
+    void setTables(int normal, com.jme3.math.ColorRGBA cursorColor, com.jme3.asset.AssetManager assetManager) {
         normalTable = normal;
-        highlightTable = highlight;
+        cursor = cursorColor;
+        assets = assetManager;
         if (page != null) {
             render();
         }
@@ -123,6 +133,7 @@ final class MenuScreen {
         selected = 0;
         typed = 0;
         render();
+        actions.shown(p);
     }
 
     /** Revient a l'ecran precedent, ou ferme. */
@@ -274,10 +285,19 @@ final class MenuScreen {
             boolean chosen = sel != null && sel.lineIndex() == i;
             switch (l.kind()) {
                 case TEXT -> line(l.text(), l.y(), normalTable);
-                case ITEM -> line(l.text(), l.y(), chosen ? highlightTable : normalTable);
+                case ITEM -> {
+                    line(l.text(), l.y(), normalTable);
+                    if (chosen) {
+                        cursorAt(l.text(), l.y());
+                    }
+                }
                 default -> {
                     line(l.text(), l.y(), normalTable);
-                    line(valueText(l, chosen), l.valueY(), chosen ? highlightTable : normalTable);
+                    String v = valueText(l, chosen);
+                    line(v, l.valueY(), normalTable);
+                    if (chosen) {
+                        cursorAt(v.isBlank() ? "-" : v, l.valueY());
+                    }
                 }
             }
         }
@@ -290,6 +310,26 @@ final class MenuScreen {
             case KEY -> chosen && waitingKey ? "?" : actions.keyName(l.text());
             default -> "";
         };
+    }
+
+    /** Pave du curseur sur le premier caractere de la ligne {@code s}. */
+    private void cursorAt(String s, float row) {
+        String t = s.strip();
+        if (t.isEmpty() || assets == null || typed < drawn) {
+            return;
+        }
+        float lh = painter.lineHeight();
+        float x = (screenW - painter.width(t)) / 2f;
+        float w = painter.width(t.substring(0, 1));
+        com.jme3.scene.Geometry q = new com.jme3.scene.Geometry("curseur", new com.jme3.scene.shape.Quad(w, lh));
+        com.jme3.material.Material m = new com.jme3.material.Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+        m.setColor("Color", cursor);
+        m.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.PremultAlpha);
+        m.getAdditionalRenderState().setDepthWrite(false);
+        q.setMaterial(m);
+        q.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Gui);
+        q.setLocalTranslation(x, screenH - (row + 1) * lh, 0.5f);
+        node.attachChild(q);
     }
 
     private void line(String s, float row, int table) {
