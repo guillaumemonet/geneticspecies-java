@@ -84,7 +84,11 @@ final class PlayerMovement implements ActionListener {
         input.addMapping(BACK, new KeyTrigger(KeyInput.KEY_S), new KeyTrigger(KeyInput.KEY_DOWN));
         input.addMapping(LEFT, new KeyTrigger(KeyInput.KEY_Q), new KeyTrigger(KeyInput.KEY_A));
         input.addMapping(RIGHT, new KeyTrigger(KeyInput.KEY_D));
-        input.addMapping(FLY, new KeyTrigger(KeyInput.KEY_F));
+        // vol libre : seulement pour le debogage (-Dgs.fly=true), la touche F (voisine de D en
+        // AZERTY) l'activait par megarde
+        if (Boolean.getBoolean("gs.fly")) {
+            input.addMapping(FLY, new KeyTrigger(KeyInput.KEY_F));
+        }
         // courir : Maj droite, comme le jeu (manuel)
         input.addMapping(RUN, new KeyTrigger(KeyInput.KEY_RSHIFT));
         input.addListener(this, FORWARD, BACK, LEFT, RIGHT, FLY, RUN);
@@ -128,6 +132,13 @@ final class PlayerMovement implements ActionListener {
     }
 
     void update(float tpf) {
+        if (!flying) {
+            // vue toujours horizontale, comme le jeu : la souris ne fait que tourner
+            float[] a = cam.getRotation().toAngles(null);
+            if (Math.abs(a[0]) > 1e-4f || Math.abs(a[2]) > 1e-4f) {
+                cam.setRotation(new com.jme3.math.Quaternion().fromAngles(0, a[1], 0));
+            }
+        }
         float f = (forward ? 1 : 0) - (back ? 1 : 0);
         float s = (right ? 1 : 0) - (left ? 1 : 0);
         if (f == 0 && s == 0) {
