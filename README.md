@@ -41,7 +41,7 @@ les modifier ni les convertir sur disque.
    son chemin en second argument.
 
 ```
-./gradlew run                                            # niveau 01
+./gradlew run                                            # ouverture (prologue, animation, titre) puis niveau 01
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
@@ -99,7 +99,8 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `Viewer1-3.Pictures` | briefings montrés en arrivant dans une étape : groupes de 17 entrées (16 langues, dans l'ordre du jeu, puis la palette), pages 320 × 256 en 8 plans non entrelacés | affichés dans le moteur, dans la langue choisie |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
 | `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) ; police et icônes de l'interface (entrées 6 et 7, lignes de droite à gauche) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
-| `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
+| `Gs-Foreword.Dat`, `Gs-Intro.Dat` | prologue (4 pages) et titre (10 pages) : même format que `LevelFE.Objects`, sans générique, chacun avec sa musique TP3 | joués à l'ouverture |
+| `GS-Anim*.SPL` | animation d'introduction : un fichier CDXL standard (« PAN », lu par `Playanim` = cdgsxl) découpé en 10 morceaux ; 4 214 images 275 × 140 en HAM8, son 8 bits à 11 025 Hz (`xlspeed=280` du script de lancement) | jouée à l'ouverture, les morceaux enchaînés en mémoire |
 
 L'arme vue en main n'est pas une image mais du code : chaque image est un sous-programme
 68000 (`move`/`movem` depuis les pixels vers la vue, une ligne par tour de `dbra`) que le
@@ -177,6 +178,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Sauvegarde : points de contrôle des scripts (action 23), F5 / F9 ; fichier dans le dossier de l'utilisateur (`~/.genetic-species-java/partie.properties`)
 - [x] Sons des projectiles (tables 0x800-0x805 de `Explode`)
 - [x] Interface à la police d'origine (Winsiz, entrées 6 et 7) : santé, munitions, icônes des objets portés
+- [x] Ouverture du jeu comme le script de lancement : prologue, animation CDXL (HAM8 + son), titre ; jouée quand on lance sans numéro de niveau (`-Dgs.intro=false` pour la passer)
 - [x] Briefings d'étape (`Viewer`) et langue des textes : `-Dgs.langue=French` (ou German, Italian…, noms des fichiers `StageNN`)
 - [x] Sonde de transfert (B ou clic droit) : vol piloté, dégâts de résistance et d'énergie (en-tête +0x42/+0x44) ; une créature dont l'énergie (+0x5A) passe sous zéro est étourdie, et la sonde suivante prend son corps (arme, résistance, objets permis) en laissant l'ancien sur place
 

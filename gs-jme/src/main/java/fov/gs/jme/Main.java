@@ -98,6 +98,9 @@ public final class Main extends SimpleApplication {
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
     private BriefingPlayer briefing;
+    private CdxlPlayer anim;
+    /** Ouverture du jeu, comme le script « Genetics » : prologue, animation, titre (0 = finie). */
+    private int introStep;
     /** Langue des messages et des briefings (suffixe des fichiers StageNN : French, German...). */
     private static final String LANGUAGE = System.getProperty("gs.langue", "English");
     /** Etape (chiffre des dizaines) du niveau precedent : un changement montre le briefing. */
@@ -148,6 +151,9 @@ public final class Main extends SimpleApplication {
     private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
 
+    /** Lance sans numero de niveau : l'ouverture du jeu est jouee avant le premier niveau. */
+    private static boolean startedWithoutLevel;
+
     private Main(Path data, List<String> levels, Level level, Path shot) {
         this.data = data;
         this.levels = levels;
@@ -157,6 +163,7 @@ public final class Main extends SimpleApplication {
 
     public static void main(String[] args) throws IOException {
         String number = args.length > 0 ? String.format(Locale.ROOT, "%02d", Integer.parseInt(args[0])) : "01";
+        startedWithoutLevel = args.length == 0;
         Path data = args.length > 1 ? Path.of(args[1]) : DEFAULT_DATA;
         Level level = Level.load(data, number);
         String shotProp = System.getProperty("gs.shot");
@@ -303,6 +310,12 @@ public final class Main extends SimpleApplication {
                 }
                 return;
             }
+            if (anim != null) {
+                if (!name.startsWith("Niveau")) {
+                    anim.skip();
+                }
+                return;
+            }
             switch (name) {
                 case "Ouvrir" -> use();
                 case "Partir" -> takeLift();
@@ -356,6 +369,10 @@ public final class Main extends SimpleApplication {
                 e.stunT = LevelScene.STUN_SECONDS;
                 takeOver(e);
             }
+        }
+        if (Boolean.getBoolean("gs.intro") || System.getProperty("gs.intro") == null && startedWithoutLevel
+                && shot == null) {
+            startIntro();
         }
         if (Boolean.getBoolean("gs.load")) {
             loadGame();
@@ -696,6 +713,85 @@ public final class Main extends SimpleApplication {
      * LevelFE.Objects ; ici la sequence passe en plein ecran, puis une nouvelle partie
      * reprend au premier niveau.
      */
+    /**
+     * Ouverture, dans l'ordre du script de lancement « Genetics » : GS-Foreword (prologue,
+     * musique « Genetic acid3 »), Playanim GS-Anim.Cdxl (animation avec son), GS-Intro
+     * (titre et credits, musique « Genetic intro »), puis le jeu. Espace ou Entree passe.
+     */
+    private void startIntro() {
+        scene.stopAllAmbient();
+        rootNode.detachChild(sceneRoot);
+        if (fpp != null) {
+            viewPort.removeProcessor(fpp);
+            fpp = null;
+        }
+        for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
+            child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+        setDisplayFps(false);
+        introStep = Integer.getInteger("gs.introfrom", 1) - 1;
+        nextIntroStep();
+    }
+
+    private void nextIntroStep() {
+        introStep++;
+        try {
+            switch (introStep) {
+                case 1, 3 -> {
+                    fov.gs.data.Outro pages = fov.gs.data.Outro.readIfPresent(data,
+                            introStep == 1 ? "Gs-Foreword.Dat" : "Gs-Intro.Dat");
+                    if (pages == null) {
+                        nextIntroStep();
+                        return;
+                    }
+                    outro = new OutroPlayer(pages, assetManager, cam.getWidth(), cam.getHeight(), this::endOutro);
+                    guiNode.attachChild(outro.node());
+                    System.out.println("Ouverture : " + pages.pages().size() + " pages");
+                }
+                case 2 -> {
+                    fov.gs.data.Cdxl c = fov.gs.data.Cdxl.open(data);
+                    if (c == null) {
+                        nextIntroStep();
+                        return;
+                    }
+                    System.out.println("Ouverture : animation CDXL, " + c.frameCount() + " images");
+                    anim = new CdxlPlayer(c, assetManager, cam.getWidth(), cam.getHeight(), this::endAnim);
+                    guiNode.attachChild(anim.node());
+                }
+                default -> finishIntro();
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Ouverture illisible : " + e.getMessage());
+            finishIntro();
+        }
+    }
+
+    private void endAnim() {
+        if (anim != null) {
+            guiNode.detachChild(anim.node());
+            anim = null;
+        }
+        nextIntroStep();
+    }
+
+    private void finishIntro() {
+        introStep = 0;
+        for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
+            child.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+        }
+        setDisplayFps(shot == null);
+        if (hudView != null) {
+            healthText.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+        level = null;                                  // pas d'etat a garder : on (re)commence
+        scene = null;
+        try {
+            showLevel(Level.load(data, levels.get(0)));
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Premier niveau illisible : " + e.getMessage());
+        }
+    }
+
     private void startOutro() {
         java.nio.file.Path file = fov.gs.data.Outro.locate(data);
         if (file == null) {
@@ -728,6 +824,12 @@ public final class Main extends SimpleApplication {
 
     private void endOutro() {
         if (outro == null) {
+            return;
+        }
+        if (introStep > 0) {
+            guiNode.detachChild(outro.node());
+            outro = null;
+            nextIntroStep();
             return;
         }
         guiNode.detachChild(outro.node());
@@ -1270,7 +1372,9 @@ public final class Main extends SimpleApplication {
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
             if ((weaponView == null || child != weaponView.node()) && child != messageText
                     && (hudView == null || child != hudView.node())
-                    && (briefing == null || child != briefing.node())) {
+                    && (briefing == null || child != briefing.node())
+                    && (outro == null || child != outro.node())
+                    && (anim == null || child != anim.node())) {
                 child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         }
@@ -1313,6 +1417,11 @@ public final class Main extends SimpleApplication {
     public void simpleUpdate(float tpf) {
         if (briefing != null) {
             briefing.update(tpf);
+            countShot();
+            return;
+        }
+        if (anim != null) {
+            anim.update(tpf);
             countShot();
             return;
         }
