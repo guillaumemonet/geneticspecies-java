@@ -549,6 +549,11 @@ final class LevelScene {
         boolean canMove = true;
         /** Bit 1 de +0x24 : voit le joueur et l'attaque. */
         boolean canAttack = true;
+        /** Errance par le graphe de la carte : noeud atteint, noeud vise, destination. */
+        int node;
+        int nextNode;
+        int dest;
+        float stuckT;
         /** Pose imposee par un ordre (1 : touche, 2 : tir) avant d'attaquer, en secondes. */
         float poseT;
         int poseRow;
@@ -595,6 +600,91 @@ final class LevelScene {
             default -> {
             }
         }
+    }
+
+    /** Vitesse d'errance, plus lente que la poursuite (valeur choisie, non lue dans le jeu). */
+    static final float WANDER_SPEED = 1.2f;
+
+    /**
+     * Errance d'un ennemi au repos, comme l'etat 0 du jeu avec le bit 0 ($57CA8) : il va
+     * au noeud le plus proche de sa zone, tire une destination au hasard parmi les noeuds
+     * ($58598) et suit la matrice des prochains sauts de la carte ($58620) ; arrive, il en
+     * choisit une autre.
+     */
+    private void wander(EnemyActor a, float tpf) {
+        LevelMap m = level.map();
+        int count = m.nodeCount();
+        if (count < 2) {
+            return;
+        }
+        if (a.nextNode == 0) {
+            int cx = (int) Math.floor(a.center.x);
+            int cz = (int) Math.floor(a.center.z);
+            List<Integer> candidates = m.zoneNodes(m.zone(cx, cz));
+            if (candidates.isEmpty()) {
+                candidates = new ArrayList<>();
+                for (int n = 1; n <= count; n++) {
+                    candidates.add(n);
+                }
+            }
+            float best = Float.MAX_VALUE;
+            for (int n : candidates) {
+                int c = m.nodeCell(n);
+                if (c < 0) {
+                    continue;
+                }
+                float dx = (c & 0xFF) + 0.5f - a.center.x;
+                float dz = (c >> 8) + 0.5f - a.center.z;
+                if (dx * dx + dz * dz < best) {
+                    best = dx * dx + dz * dz;
+                    a.nextNode = n;
+                }
+            }
+            a.node = 0;
+            a.dest = 0;
+            if (a.nextNode == 0) {
+                return;
+            }
+        }
+        int c = m.nodeCell(a.nextNode);
+        float tx = (c & 0xFF) + 0.5f;
+        float tz = (c >> 8) + 0.5f;
+        float dx = tx - a.center.x;
+        float dz = tz - a.center.z;
+        float d = FastMath.sqrt(dx * dx + dz * dz);
+        if (d < 0.3f || a.stuckT > 2f) {
+            a.stuckT = 0;
+            a.node = a.nextNode;
+            for (int tries = 0; tries < 8 && (a.dest == 0 || a.dest == a.node); tries++) {
+                int pick = 1 + (int) (Math.random() * count);
+                a.dest = pick != a.node ? pick : 0;
+            }
+            int next = a.dest == 0 ? 0 : m.nextHop(a.dest, a.node);
+            if (next == 0) {
+                a.dest = 0;
+                return;
+            }
+            a.nextNode = next;
+            return;
+        }
+        Vector3f move = new Vector3f(dx / d, 0, dz / d);
+        a.facing = move;
+        float step = WANDER_SPEED * tpf;
+        float ox = a.center.x;
+        float oz = a.center.z;
+        float nx = a.center.x + move.x * step;
+        float nz = a.center.z + move.z * step;
+        if (enemyCanStand(nx + Math.signum(move.x) * 0.4f, a.center.z)) {
+            a.center.x = nx;
+        }
+        if (enemyCanStand(a.center.x, nz + Math.signum(move.z) * 0.4f)) {
+            a.center.z = nz;
+        }
+        float moved = Math.abs(a.center.x - ox) + Math.abs(a.center.z - oz);
+        a.stuckT = moved < step * 0.3f ? a.stuckT + tpf : 0;
+        a.pivot.setLocalTranslation(a.center.x, 0, a.center.z);
+        a.moving = moved > 0;
+        a.walkT += tpf;
     }
 
     /** Ordre a l'ennemi dont la case de depart est {@code id} ; faux s'il n'existe pas. */
@@ -806,6 +896,24 @@ final class LevelScene {
                 e.alerted = true;
             }
         }
+    }
+
+    /** Essais : ennemis vivants et distance moyenne parcourue depuis leur case de depart. */
+    String movedReport() {
+        int n = 0;
+        int moved = 0;
+        float sum = 0;
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive()) {
+                float d = FastMath.sqrt(FastMath.sqr(e.center.x - (e.startCell % LevelMap.WIDTH + 0.5f))
+                        + FastMath.sqr(e.center.z - (e.startCell / LevelMap.WIDTH + 0.5f)));
+                sum += d;
+                n++;
+                moved += d > 1f ? 1 : 0;
+            }
+        }
+        return String.format(java.util.Locale.ROOT, "%d ennemis, %d ont bouge de plus d'une case, %.1f cases en moyenne",
+                n, moved, n == 0 ? 0f : sum / n);
     }
 
     /** Essais : distance du joueur a l'ennemi vivant le plus proche, et a-t-il la vue ? */
@@ -1168,7 +1276,10 @@ final class LevelScene {
             }
             a.moving = false;
             if (!a.alerted) {
-                return;                                          // a son poste
+                if (a.canMove) {
+                    wander(a, tpf);                              // erre de noeud en noeud
+                }
+                return;
             }
             a.facing = dir;
             if (sees && dist <= ATTACK_RANGE) {

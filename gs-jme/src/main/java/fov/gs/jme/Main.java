@@ -92,6 +92,8 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    /** Essais : -Dgs.report=secondes affiche les deplacements des ennemis apres ce temps. */
+    private float reportT = Float.parseFloat(System.getProperty("gs.report", "0"));
     // scripts des niveaux (fichiers StageNN) : variables globales du jeu, gardees d'un niveau a l'autre
     private final int[] scriptVars = new int[fov.gs.data.LevelScript.VARIABLES];
     private final long[] scriptLong = new long[1];
@@ -924,6 +926,12 @@ public final class Main extends SimpleApplication {
             weaponView.update(tpf);
         }
         runScripts(tpf);
+        if (reportT > 0) {
+            reportT -= Math.min(tpf, 1f / 30f);
+            if (reportT <= 0) {
+                System.out.println("Rapport : " + scene.movedReport());
+            }
+        }
         if (ALERT_TEST) {
             if (!alertDone) {
                 scene.alertAll();
