@@ -389,6 +389,11 @@ public final class LevelMap {
         return out;
     }
 
+    /** Entree de LevelNN.Alpha retenue pour l'element choisi des menus (WORD +0x3A, $5659C). */
+    public int menuHighlightTable() {
+        return Bytes.u16(data, pointer(HEADER) + 0x3A);
+    }
+
     /** Entree de LevelNN.Alpha du fond des menus (WORD +0x32, $5AD2A via $5658C). */
     public int menuBackdropTable() {
         return Bytes.u16(data, pointer(HEADER) + 0x32);
@@ -422,6 +427,8 @@ public final class LevelMap {
 
     /** Sons communs de l'en-tete, copies en $5651E-$5652B et joues sans position ($52428). */
     public enum CommonSound {
+        /** +0x71 : ouverture d'un ecran de menu ($5A4A8). */
+        MENU(0x71),
         /** +0x6F : depart de l'ascenseur ($5BCC0). */
         LIFT(0x6F),
         /** +0x74 : lancement de la sonde ($50BA6). */

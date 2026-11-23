@@ -115,6 +115,20 @@ public final class WallTextures {
         return (w >> 8) == 0x08 ? (w & 0xFF) : -1;
     }
 
+    /**
+     * Mot d'attribut de la texture (entree 256), teste par le jeu quand on actionne le mur
+     * ($52B8A) : bit 8 ecran d'ascenseur, bit 9 terminal (menu du jeu), bit 10 terminal a mot
+     * de passe, bit 11 interrupteur (octet bas : texture cible), bit 12 autre ; 0 sinon.
+     */
+    public int attribute(int t) {
+        if (file.tableEntries() <= 256 || file.pointer(256) == -1 || t < 0 || t >= MAX_TEXTURES) {
+            return 0;
+        }
+        int o = file.pointer(256) + 2 * t;
+        int w = o + 2 <= data.length ? Bytes.u16(data, o) : 0;
+        return w == 0xFFFF ? 0 : w;                    // FFFF : texture sans fonction
+    }
+
     /** Vrai si au moins une des quatre bandes de la texture existe. */
     public boolean exists(int texture) {
         for (int s = 0; s < STRIPS_PER_TEXTURE; s++) {

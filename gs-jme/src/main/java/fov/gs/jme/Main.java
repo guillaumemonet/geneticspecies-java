@@ -116,7 +116,8 @@ public final class Main extends SimpleApplication {
     /** Ouverture du jeu, comme le script « Genetics » : prologue, animation, titre (0 = finie). */
     private int introStep;
     /** Langue des messages et des briefings (suffixe des fichiers StageNN : French, German...). */
-    private static final String LANGUAGE = System.getProperty("gs.langue", "English");
+    /** Langue des messages et briefings : -Dgs.langue, sinon reglage du menu, sinon anglais. */
+    private String language = System.getProperty("gs.langue", "English");
     /** Etape (chiffre des dizaines) du niveau precedent : un changement montre le briefing. */
     private char lastStage;
     // sonde de transfert (« bioshifter ») : vol pilote, puis prise du corps d'une creature etourdie
@@ -153,6 +154,340 @@ public final class Main extends SimpleApplication {
     private MessageView messageView;
     /** Fond des ecrans de menu (ascenseur, pause). */
     private Backdrop backdrop;
+    private fov.gs.data.GameMenus gameMenus;
+    private GlyphPainter glyphs;
+    private MenuScreen menu;
+    private final Preferences prefs = new Preferences(Preferences.defaultFile());
+    /** « disconnect » : l'ecran « transmission terminated » reste un instant puis se ferme. */
+    private float menuCloseT = -1;
+
+    /** Table de l'element choisi des menus : l'en-tete +0x3A (non encore confirme dans $5A4A8). */
+    private int menuHighlightTable() {
+        return level == null ? 3 : level.map().menuHighlightTable();
+    }
+
+    /** Ouvre un ecran du jeu sur le fond des menus ; le jeu s'arrete pendant ce temps. */
+    private void openMenu(int index) {
+        if (menu == null || outro != null || briefing != null || anim != null) {
+            return;
+        }
+        menu.open(index);
+        playCommon(LevelMap.CommonSound.MENU);
+        if (backdrop != null) {
+            backdrop.show(true);
+        }
+        flyCam.setEnabled(false);
+    }
+
+    /** Consequences des choix des menus du jeu. */
+    private final class MenuActions implements MenuScreen.Actions {
+
+        @Override
+        public int item(fov.gs.data.GameMenus.Page page, String item) {
+            switch (item) {
+                case "exit to os":
+                    stop();
+                    return -1;
+                case "information":
+                    return fov.gs.data.GameMenus.INFORMATION;
+                case "level code":
+                    return fov.gs.data.GameMenus.LEVEL_CODE;
+                case "load saved game":
+                    if (!Files.exists(GameSave.defaultFile())) {
+                        return 19;                                       // « the saved game was not found »
+                    }
+                    menu.close();
+                    loadGame();
+                    return -1;
+                case "config settings":
+                    return fov.gs.data.GameMenus.CONFIG_SETTINGS;
+                case "engine settings":
+                    return fov.gs.data.GameMenus.ENGINE_SETTINGS;
+                case "game settings":
+                    return 10;
+                case "audio settings":
+                    return 11;
+                case "player control":
+                    return 59;
+                case "control setup":
+                    return 48;
+                case "advanced settings":
+                    return 17;
+                case "language options":
+                    return 24;
+                case "misc settings":
+                    return 6;
+                case "display settings":
+                    return 16;
+                case "area blueprint":
+                    return fov.gs.data.GameMenus.BLUEPRINT;
+                case "marble eyes":
+                    return 14;
+                case "disconnect":
+                    menuCloseT = 1f;
+                    return fov.gs.data.GameMenus.TRANSMISSION_END;
+                case "return to game":
+                    menu.close();
+                    return -1;
+                case "quit game":
+                    menu.close();
+                    newGame();
+                    return -1;
+                case "save settings":
+                    prefs.save();
+                    return -2;
+                case "use settings":
+                case "exit":
+                case "okay!":
+                case "i will!":
+                    return -2;
+                case "more":
+                    return page.index() == 24 || page.index() == 25 || page.index() >= 59 && page.index() < 63
+                            ? page.index() + 1 : -2;
+                default:
+                    break;
+            }
+            String lang = languageFile(item);
+            if (lang != null) {
+                setLanguage(lang);
+                return -2;
+            }
+            // sous-ecrans des credits, trouves par leur titre
+            for (String t : new String[]{item, item + " fx", item.replace("  ", " & ")}) {
+                fov.gs.data.GameMenus.Page p = gameMenus.pageTitled(t);
+                if (p != null && p != page) {
+                    return p.index();
+                }
+            }
+            return -1;
+        }
+
+        @Override
+        public void option(String label, int choice, String value) {
+            prefs.set(label, value);
+            applySetting(label, value);
+        }
+
+        @Override
+        public int optionValue(String label, List<String> choices) {
+            String v = prefs.get(label);
+            if (v == null) {
+                v = defaultSetting(label);
+            }
+            return v == null ? 0 : Math.max(0, choices.indexOf(v));
+        }
+
+        @Override
+        public int input(fov.gs.data.GameMenus.Page page, String text) {
+            System.out.println("Saisie « " + text + " » (" + page.title() + ") : codes pas encore reproduits");
+            return -2;
+        }
+
+        @Override
+        public String keyName(String label) {
+            String mapping = KEY_ACTIONS.get(label);
+            Integer code = mapping == null ? null : boundKeys.get(mapping);
+            return code == null ? "-" : com.jme3.input.KeyNames.getName(code).toLowerCase(Locale.ROOT);
+        }
+
+        @Override
+        public void rebind(String label, int keyCode) {
+            String mapping = KEY_ACTIONS.get(label);
+            if (mapping == null) {
+                return;
+            }
+            Integer old = boundKeys.get(mapping);
+            if (old != null && inputManager.hasMapping(mapping)) {
+                inputManager.deleteTrigger(mapping, new KeyTrigger(old));
+            }
+            inputManager.addMapping(mapping, new KeyTrigger(keyCode));
+            boundKeys.put(mapping, keyCode);
+            prefs.set("touche." + mapping, Integer.toString(keyCode));
+        }
+
+        @Override
+        public void closed() {
+            menuCloseT = -1;
+            if (backdrop != null && !paused) {
+                backdrop.show(false);
+            }
+            if (!paused) {
+                flyCam.setEnabled(true);
+            }
+        }
+    }
+
+    /** Commande du jeu (libelle des ecrans « player control ») -> action du moteur. */
+    private static final java.util.Map<String, String> KEY_ACTIONS = java.util.Map.ofEntries(
+            java.util.Map.entry("turnleft:", com.jme3.input.CameraInput.FLYCAM_LEFT),
+            java.util.Map.entry("turnright:", com.jme3.input.CameraInput.FLYCAM_RIGHT),
+            java.util.Map.entry("forwards:", "Avancer"),
+            java.util.Map.entry("backwards:", "Reculer"),
+            java.util.Map.entry("fire:", "Tirer"),
+            java.util.Map.entry("run:", "Courir"),
+            java.util.Map.entry("operate door:", "Ouvrir"),
+            java.util.Map.entry("strafe left:", "Gauche"),
+            java.util.Map.entry("strafe right:", "Droite"),
+            java.util.Map.entry("launch probe:", "Sonde"),
+            java.util.Map.entry("look behind:", "Derriere"),
+            java.util.Map.entry("select bag1:", "Emplacement0"),
+            java.util.Map.entry("select bag2:", "Emplacement1"),
+            java.util.Map.entry("select bag3:", "Emplacement2"));
+
+    /** Touche principale de chaque action (affichee dans les menus, remplacee par les choix). */
+    private final java.util.Map<String, Integer> boundKeys = new java.util.HashMap<>(java.util.Map.ofEntries(
+            java.util.Map.entry(com.jme3.input.CameraInput.FLYCAM_LEFT, KeyInput.KEY_LEFT),
+            java.util.Map.entry(com.jme3.input.CameraInput.FLYCAM_RIGHT, KeyInput.KEY_RIGHT),
+            java.util.Map.entry("Avancer", KeyInput.KEY_UP),
+            java.util.Map.entry("Reculer", KeyInput.KEY_DOWN),
+            java.util.Map.entry("Tirer", KeyInput.KEY_RMENU),
+            java.util.Map.entry("Courir", KeyInput.KEY_RSHIFT),
+            java.util.Map.entry("Ouvrir", KeyInput.KEY_SPACE),
+            java.util.Map.entry("Gauche", KeyInput.KEY_Q),
+            java.util.Map.entry("Droite", KeyInput.KEY_D),
+            java.util.Map.entry("Sonde", KeyInput.KEY_DELETE),
+            java.util.Map.entry("Derriere", KeyInput.KEY_BACKSLASH),
+            java.util.Map.entry("Emplacement0", KeyInput.KEY_F1),
+            java.util.Map.entry("Emplacement1", KeyInput.KEY_F2),
+            java.util.Map.entry("Emplacement2", KeyInput.KEY_F3)));
+
+    /** Fichier de langue (suffixe des StageNN) d'un nom de langue du menu, ou null. */
+    private String languageFile(String name) {
+        String n = name.equals("portuguese") ? "Portugues"
+                : name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        return n.isEmpty() || !Files.exists(data.resolve("Stage01." + n)) ? null : n;
+    }
+
+    private void setLanguage(String lang) {
+        language = lang;
+        prefs.set("langue", lang);
+        try {
+            stage = StageFile.forLevel(data, level.number(), language);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Langue " + lang + " illisible : " + e.getMessage());
+        }
+    }
+
+    /** Valeur par defaut d'un reglage (texte du jeu). */
+    private static String defaultSetting(String label) {
+        return switch (label) {
+            case "multitask:" -> "multitask on";
+            case "brightness:" -> "default";
+            case "buffering:" -> "double";
+            case "audio:" -> "audio on";
+            case "channels:" -> "8";
+            case "volume:" -> "100 percent";
+            case "cd music:" -> "cd music off";
+            case "always run:" -> "always run off";
+            case "difficulty:" -> "normal";
+            case "laser sight:" -> "laser sight off";
+            case "ammo display:" -> "ammo display on";
+            case "weapon display" -> "weapon display on";
+            case "mouse control:" -> "enabled";
+            case "sensitivity factor:" -> "1.0";
+            case "control method:" -> "normal";
+            case "window size:" -> "320-250";
+            case "floor and ceiling:" -> "high detail mapping";
+            case "gfx mode:" -> "graphics card";
+            default -> null;
+        };
+    }
+
+    private boolean ammoDisplay = true;
+
+    /**
+     * Effet d'un reglage dans le moteur. Ceux propres a l'Amiga (multitache, double tampon,
+     * voies audio, mode graphique, musique CD absente) sont seulement retenus.
+     */
+    private void applySetting(String label, String value) {
+        switch (label) {
+            case "audio:" -> listener.setVolume(value.endsWith("on") ? volumeFactor() : 0f);
+            case "volume:" -> {
+                if (!"audio off".equals(prefs.get("audio:"))) {
+                    listener.setVolume(volumeFactor());
+                }
+            }
+            case "always run:" -> {
+                if (movement != null) {
+                    movement.setAlwaysRun(value.endsWith("on"));
+                }
+            }
+            case "ammo display:" -> {
+                ammoDisplay = value.endsWith("on");
+                updateHealth();
+            }
+            case "weapon display" -> {
+                if (weaponView != null) {
+                    weaponView.node().setCullHint(value.endsWith("on")
+                            ? com.jme3.scene.Spatial.CullHint.Inherit : com.jme3.scene.Spatial.CullHint.Always);
+                }
+            }
+            case "mouse control:", "sensitivity factor:" -> {
+                boolean on = !"disabled".equals(prefs.get("mouse control:"));
+                float f = 1f;
+                try {
+                    f = Float.parseFloat(prefs.get("sensitivity factor:") == null ? "1.0" : prefs.get("sensitivity factor:"));
+                } catch (NumberFormatException e) {
+                    f = 1f;
+                }
+                flyCam.setRotationSpeed(on ? f : 0f);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private float volumeFactor() {
+        String v = prefs.get("volume:");
+        try {
+            return v == null ? 1f : Integer.parseInt(v.substring(0, 3)) / 100f;
+        } catch (RuntimeException e) {
+            return 1f;
+        }
+    }
+
+    /** Reglages enregistres, appliques au lancement ; touches redefinies. */
+    private void applyPreferences() {
+        for (String k : prefs.keys()) {
+            if (k.startsWith("touche.")) {
+                String mapping = k.substring(7);
+                try {
+                    int code = Integer.parseInt(prefs.get(k));
+                    Integer old = boundKeys.get(mapping);
+                    if (old != null && inputManager.hasMapping(mapping)) {
+                        inputManager.deleteTrigger(mapping, new KeyTrigger(old));
+                    }
+                    inputManager.addMapping(mapping, new KeyTrigger(code));
+                    boundKeys.put(mapping, code);
+                } catch (NumberFormatException e) {
+                    // touche illisible : on garde celle par defaut
+                }
+            } else if (k.equals("langue") && System.getProperty("gs.langue") == null) {
+                language = prefs.get(k);
+            } else {
+                applySetting(k, prefs.get(k));
+            }
+        }
+    }
+
+    /** « quit game » : nouvelle partie au premier niveau, etat remis a zero. */
+    private void newGame() {
+        try {
+            memory.clear();
+            stageMemory.clear();
+            java.util.Arrays.fill(scriptVars, 0);
+            scriptLong[0] = 0;
+            inventory.clear();
+            ammo.clear();
+            selected = 0;
+            bodyWeapon = -1;
+            fullHealth = true;
+            checkpointSaved = false;
+            showLevel(Level.load(data, "01"));
+        } catch (IOException e) {
+            System.err.println("Nouvelle partie impossible : " + e.getMessage());
+        }
+    }
 
     private void setMessage(String text, int table) {
         messageText.setText(text);
@@ -273,6 +608,18 @@ public final class Main extends SimpleApplication {
                 } catch (IOException | RuntimeException e) {
                     System.err.println("Fond des menus illisible : " + e.getMessage());
                 }
+                try {
+                    gameMenus = fov.gs.data.GameMenus.readIfPresent(data);
+                } catch (IOException e) {
+                    gameMenus = null;
+                }
+                if (gameMenus != null) {
+                    glyphs = new GlyphPainter(font, assetManager, cam.getHeight());
+                    glyphs.setLevel(level.alpha(), level.palette());
+                    menu = new MenuScreen(gameMenus, glyphs, new MenuActions(), cam.getWidth(), cam.getHeight());
+                    menu.setTables(infoTable(), menuHighlightTable());
+                    guiNode.attachChild(menu.node());
+                }
                 messageView = new MessageView(font, assetManager, cam.getWidth(), cam.getHeight());
                 messageView.setLevel(level.alpha(), level.palette());
                 guiNode.attachChild(messageView.node());
@@ -325,6 +672,71 @@ public final class Main extends SimpleApplication {
                 }
             }
         }, "Sauver", "Reprendre");
+        // menus du jeu : le clavier va au menu ouvert, avant les commandes du jeu
+        inputManager.addRawInputListener(new com.jme3.input.RawInputListener() {
+            @Override
+            public void onKeyEvent(com.jme3.input.event.KeyInputEvent evt) {
+                if (menu != null && menu.isOpen()) {
+                    if (evt.isPressed() && !evt.isRepeating()) {
+                        menu.key(evt.getKeyCode(), evt.getKeyChar());
+                    }
+                    evt.setConsumed();
+                }
+            }
+
+            @Override
+            public void beginInput() {
+            }
+
+            @Override
+            public void endInput() {
+            }
+
+            @Override
+            public void onJoyAxisEvent(com.jme3.input.event.JoyAxisEvent evt) {
+            }
+
+            @Override
+            public void onJoyButtonEvent(com.jme3.input.event.JoyButtonEvent evt) {
+            }
+
+            @Override
+            public void onMouseMotionEvent(com.jme3.input.event.MouseMotionEvent evt) {
+            }
+
+            @Override
+            public void onMouseButtonEvent(com.jme3.input.event.MouseButtonEvent evt) {
+                if (menu != null && menu.isOpen()) {
+                    evt.setConsumed();
+                }
+            }
+
+            @Override
+            public void onTouchEvent(com.jme3.input.event.TouchEvent evt) {
+            }
+        });
+        // Echap : menu du jeu ($4F79C, ecran 37) ; Echap + ~ : sortie rapide (manuel)
+        if (inputManager.hasMapping(INPUT_MAPPING_EXIT)) {
+            inputManager.deleteMapping(INPUT_MAPPING_EXIT);
+        }
+        inputManager.addMapping("MenuJeu", new KeyTrigger(KeyInput.KEY_ESCAPE));
+        inputManager.addMapping("Tilde", new KeyTrigger(KeyInput.KEY_GRAVE));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (name.equals("Tilde")) {
+                tildeHeld = pressed;
+                return;
+            }
+            if (!pressed) {
+                return;
+            }
+            if (tildeHeld || menu == null) {
+                stop();                                // sortie rapide, ou pas de menus
+            } else if (liftMenu != null) {
+                closeLiftMenu();
+            } else if (!paused) {
+                openMenu(fov.gs.data.GameMenus.ESCAPE);
+            }
+        }, "MenuJeu", "Tilde");
         // pause (F10) avec le texte de l'executable ; regarder derriere soi (antislash, tenue)
         inputManager.addMapping("Pause", new KeyTrigger(KeyInput.KEY_F10), new KeyTrigger(KeyInput.KEY_PAUSE));
         inputManager.addMapping("Derriere", new KeyTrigger(KeyInput.KEY_BACKSLASH));
@@ -409,6 +821,7 @@ public final class Main extends SimpleApplication {
         }, "Ouvrir", "Partir", "NiveauSuivant", "NiveauPrecedent");
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> enterHeld = pressed, "Partir");
         // essai : tirer N fois droit devant, a la cadence de l'arme
+        applyPreferences();                            // apres toutes les commandes : touches redefinies
         firesLeft = Integer.getInteger("gs.fire", 0);
         // essai : prendre la k-ieme destination de l'ascenseur ou l'on se trouve
         String liftProp = System.getProperty("gs.lift");
@@ -453,6 +866,9 @@ public final class Main extends SimpleApplication {
                         level.map().wallCell(x, z), scene.isWalkable(x, z),
                         d == null ? "-" : d.state() + (d.locked ? " verrouillee" : "") + " cases " + d.cells);
             }
+        }
+        if (System.getProperty("gs.menu") != null) {
+            openMenu(Integer.getInteger("gs.menu", 0));      // essais : ecran de menu du jeu
         }
         if (Boolean.getBoolean("gs.liftmenu")) {
             for (int tries = 0; tries < 4 && liftMenu == null; tries++) {
@@ -523,6 +939,10 @@ public final class Main extends SimpleApplication {
         if (backdrop != null) {
             backdrop.setLevel(lvl.alpha(), lvl.palette(), lvl.map().menuBackdropTable());
         }
+        if (glyphs != null) {
+            glyphs.setLevel(lvl.alpha(), lvl.palette());
+            menu.setTables(lvl.map().infoTextTable(), menuHighlightTable());
+        }
         List<LevelMap.Start> arrivals = lvl.map().arrivals();
         LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
         cam.setLocation(new Vector3f(at.x() / (float) LevelMap.CELL_UNITS, LevelScene.EYE_HEIGHT,
@@ -565,7 +985,7 @@ public final class Main extends SimpleApplication {
         equip();
         updateHealth();
         try {
-            stage = StageFile.forLevel(data, lvl.number(), LANGUAGE);
+            stage = StageFile.forLevel(data, lvl.number(), language);
         } catch (IOException | RuntimeException e) {
             stage = null;
             System.err.println("Fichier d'etape illisible : " + e.getMessage());
@@ -610,6 +1030,16 @@ public final class Main extends SimpleApplication {
      * sinon, dans une cabine d'ascenseur, ouvrir ou faire defiler le menu des destinations.
      */
     private void use() {
+        // terminal vise ($52B8A) : bit 9 menu du jeu, bit 10 mot de passe
+        int attr = scene.wallAttributeAhead(cam.getLocation(), cam.getDirection(), SWITCH_REACH);
+        if ((attr & 0x0200) != 0) {
+            openMenu(fov.gs.data.GameMenus.TERMINAL);
+            return;
+        }
+        if ((attr & 0x0400) != 0) {
+            openMenu(fov.gs.data.GameMenus.PASSWORD);
+            return;
+        }
         if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) > 0
                 || scene.useSwitchNear(cam.getLocation(), SWITCH_REACH)) {
             return;
@@ -628,6 +1058,7 @@ public final class Main extends SimpleApplication {
                 others.removeIf(StageFile.Destination::isEnd);
             }
             if (others.size() < 2) {
+                openMenu(fov.gs.data.GameMenus.LIFT_FAILURE);   // « this lift is out of order »
                 return;
             }
             liftMenu = others;
@@ -662,7 +1093,26 @@ public final class Main extends SimpleApplication {
         if (backdrop != null) {
             backdrop.show(true);
         }
+        // textes du jeu : « decklift selector » en haut, « destination » en bas (ecran 32)
+        liftTitles.detachAllChildren();
+        if (glyphs != null && gameMenus != null && gameMenus.page(fov.gs.data.GameMenus.LIFT_SELECTOR) != null) {
+            if (liftTitles.getParent() == null) {
+                liftTitles.setLocalTranslation(0, 0, 4);
+                guiNode.attachChild(liftTitles);
+            }
+            float lh = glyphs.lineHeight();
+            for (fov.gs.data.GameMenus.Line l : gameMenus.page(fov.gs.data.GameMenus.LIFT_SELECTOR).lines()) {
+                String t = l.text().strip();
+                if (!t.isEmpty()) {
+                    glyphs.draw(liftTitles, t, (cam.getWidth() - glyphs.width(t)) / 2f,
+                            cam.getHeight() - (l.y() + 1) * lh, infoTable(), 0);
+                }
+            }
+            liftText.setText("");
+        }
     }
+
+    private final Node liftTitles = new Node("ascenseur : textes");
 
     /** Haut (-1) ou bas (+1) dans la liste de la cabine ($5BC66). */
     private void moveLiftChoice(int step) {
@@ -695,6 +1145,7 @@ public final class Main extends SimpleApplication {
     }
 
     private boolean paused;
+    private boolean tildeHeld;
     private boolean lookingBack;
     private fov.gs.data.ExeTexts exeTexts;
 
@@ -838,7 +1289,7 @@ public final class Main extends SimpleApplication {
             for (int t : inventory) {
                 items.add(t - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT);
             }
-            hudView.update(health, maxHealth, w == null || w.unlimited() ? -1 : ammoOf(w), items, selected);
+            hudView.update(health, maxHealth, w == null || w.unlimited() || !ammoDisplay ? -1 : ammoOf(w), items, selected);
         }
     }
 
@@ -1287,7 +1738,7 @@ public final class Main extends SimpleApplication {
             if (v == null) {
                 return;
             }
-            List<fov.gs.data.PictureViewer.Page> pages = v.pages(fov.gs.data.PictureViewer.languageIndex(LANGUAGE));
+            List<fov.gs.data.PictureViewer.Page> pages = v.pages(fov.gs.data.PictureViewer.languageIndex(language));
             if (pages.isEmpty()) {
                 pages = v.pages(fov.gs.data.PictureViewer.languageIndex("English"));
             }
@@ -1811,6 +2262,7 @@ public final class Main extends SimpleApplication {
             if ((weaponView == null || child != weaponView.node()) && child != messageText
                     && (messageView == null || child != messageView.node())
                     && (backdrop == null || child != backdrop.node())
+                    && (menu == null || child != menu.node()) && child != liftTitles
                     && (hudView == null || child != hudView.node())
                     && (briefing == null || child != briefing.node())
                     && (outro == null || child != outro.node())
@@ -1833,6 +2285,7 @@ public final class Main extends SimpleApplication {
         if (liftText != null) {
             liftText.setText("");
         }
+        liftTitles.detachAllChildren();
     }
 
     @Override
@@ -1841,6 +2294,17 @@ public final class Main extends SimpleApplication {
             backdrop.update(tpf);
         }
         if (paused) {
+            countShot();
+            return;
+        }
+        if (menu != null && menu.isOpen()) {
+            menu.update(tpf);
+            if (menuCloseT > 0) {
+                menuCloseT -= tpf;
+                if (menuCloseT <= 0) {
+                    menu.close();
+                }
+            }
             countShot();
             return;
         }
