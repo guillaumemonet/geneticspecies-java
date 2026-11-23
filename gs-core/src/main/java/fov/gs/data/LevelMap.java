@@ -121,6 +121,14 @@ public final class LevelMap {
         Bytes.require(data, pointer(HEADER), 0x78, file.name() + " en-tete du niveau");
     }
 
+    /**
+     * Multiplicateur de resistance du joueur (en-tete +0x40, $5EA20) : la resistance du
+     * corps incarne vaut sa force fois ce nombre (4 ou 8 selon le niveau).
+     */
+    public int playerToughness() {
+        return Bytes.u16(data, pointer(HEADER) + 0x40);
+    }
+
     /** Nombre de noeuds du graphe de deplacement des ennemis (en-tete +0x64). */
     public int nodeCount() {
         return Bytes.u16(data, pointer(HEADER) + 0x64);

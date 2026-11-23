@@ -25,8 +25,8 @@ import java.util.regex.Pattern;
  * interpreteur limite a ces instructions, qui recopie les pixels dans une image de la
  * taille de la vue. Un pixel non ecrit est transparent.
  *
- * <p>Entree 11 : 32 fiches d'armes de 64 octets (copiees en $63100, table $566D8 ;
- * semantique des champs encore a decoder).
+ * <p>Entree 11 : 32 fiches d'armes de 64 octets, une par objet d'inventaire (copiees en
+ * $63100, table $566D8), voir {@link Weapon}.
  */
 public final class HandWeapons {
 
@@ -39,6 +39,46 @@ public final class HandWeapons {
     private static final int WEAPON_RECORD = 64;
     private static final Pattern SIZE = Pattern.compile("WinSize (\\d+)\\*(\\d+)");
     private static final int MAX_STEPS = 1_000_000;
+
+    /**
+     * Fiche d'arme (entree 11), lue dans le code de tir ($53ABC) et d'impact ($577F6) :
+     * <pre>
+     * +0x00 degats d'un projectile qui touche (retires a la resistance de la cible)
+     * +0x02 delai entre deux tirs (ticks a 50 Hz)        +0x04 munitions
+     * +0x08 coups par chargeur (0 = sans), +0x26 delai de rechargement
+     * +0x0E vitesse du projectile, +0x12 duree de vie   +0x18 degats d'energie
+     * +0x28 objet consomme quand les munitions s'epuisent  +0x2A munitions illimitees
+     * </pre>
+     * Les codes de triche du jeu mettent +0x00 a 0x3FFF et +0x04 a 0x7CFF ($600AC).
+     */
+    public record Weapon(int item, int damage, int delay, int ammo, int magazine, int reload, int speed,
+            int lifetime, int energyDamage, boolean consumable, boolean unlimited) {
+
+        /** Portee en cases : vitesse x duree / 2 en unites de 64 par case ($57D88). */
+        public float range() {
+            return speed * lifetime / 2f / LevelMap.CELL_UNITS;
+        }
+
+        /** Delai entre deux tirs en secondes. */
+        public float delaySeconds() {
+            return delay / 50f;
+        }
+    }
+
+    /** Fiche de l'arme {@code item} ; null pour un objet sans fiche (carte, objet vide). */
+    public Weapon weapon(int item) {
+        if (item < 0 || item >= ITEMS) {
+            return null;
+        }
+        int damage = weaponWord(item, 0x00);
+        int delay = weaponWord(item, 0x02);
+        if (damage == 0 && delay == 0) {
+            return null;
+        }
+        return new Weapon(item, damage, delay, weaponWord(item, 0x04), weaponWord(item, 0x08),
+                weaponWord(item, 0x26), weaponWord(item, 0x0E), weaponWord(item, 0x12), weaponWord(item, 0x18),
+                weaponWord(item, 0x28) != 0, weaponWord(item, 0x2A) != 0);
+    }
 
     /** Image d'arme : pixels recadres et leur position dans la vue (coin haut gauche). */
     public record Frame(IndexedImage image, boolean[] opaque, int left, int top) {
