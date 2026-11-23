@@ -41,6 +41,7 @@ final class MessageView {
     private Palette palette;
     private String text = "";
     private int table = -1;
+    private int visible = Integer.MAX_VALUE;
 
     MessageView(HudFont font, AssetManager assets, int screenW, int screenH) {
         this.font = font;
@@ -69,14 +70,24 @@ final class MessageView {
     }
 
     void setText(String s, int colourTable) {
+        setText(s, colourTable, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Texte dont seuls les {@code chars} premiers caracteres sont traces (fiches de la touche
+     * Help, un caractere par tick, $4F938) ; la mise en page reste celle du texte complet.
+     */
+    void setText(String s, int colourTable, int chars) {
         if (s == null) {
             s = "";
         }
-        if (s.equals(text) && colourTable == table) {
+        if (s.equals(text) && colourTable == table && chars == visible) {
             return;
         }
         text = s;
         table = colourTable;
+        visible = chars;
+        int drawn = 0;
         node.detachAllChildren();
         if (s.isEmpty()) {
             return;
@@ -88,6 +99,9 @@ final class MessageView {
             y -= lineH;
             float x = (screenW - width(line)) / 2f;
             for (char c : line.toCharArray()) {
+                if (drawn++ >= chars) {
+                    return;
+                }
                 int g = HudFont.glyphOf(c);
                 IndexedImage img = g < 0 ? null : font.glyph(g);
                 if (img == null) {
