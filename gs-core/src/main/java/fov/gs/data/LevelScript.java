@@ -90,6 +90,9 @@ public final class LevelScript {
         /** Ticks de 50 Hz ecoules depuis l'image precedente. */
         int ticks();
 
+        /** Point de controle : le jeu sauvegarde la partie (action 23, $51E84). */
+        void checkpoint();
+
         /** Action non reproduite (journal). */
         void unsupported(int code, int a, int b);
     }
@@ -124,6 +127,11 @@ public final class LevelScript {
         this.r = records.clone();
         this.vars = vars;
         this.longVar = longVar;
+    }
+
+    /** Enregistrements dans leur etat courant (blocs a usage unique, reprises, minuteries). */
+    public byte[] state() {
+        return r.clone();
     }
 
     private int op(int pc) {
@@ -372,6 +380,7 @@ public final class LevelScript {
             case 17 -> w.commandEnemy(a, b);
             case 24 -> w.commandBody(a, b);
             case 21 -> w.startAmbient(a, b & 0xFF);
+            case 23 -> w.checkpoint();
             case 22 -> w.stopAmbient(a);
             case 11 -> w.triggerObject(a);
             case 12 -> w.setWallStrip(a, byteAt(pc, 7));

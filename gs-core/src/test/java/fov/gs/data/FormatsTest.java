@@ -470,6 +470,15 @@ class FormatsTest {
             }
         }
         assertTrue(drawn >= 50, drawn + " images d'armes");
+        // police de l'interface : glyphes de 26 lignes, chiffres et icones d'objets
+        HudFont font = HudFont.read(dir);
+        assertTrue(font != null);
+        for (char c : "0123456789abcz".toCharArray()) {
+            IndexedImage g = font.glyph(HudFont.glyphOf(c));
+            assertTrue(g != null && g.height() == 26, "glyphe " + c);
+        }
+        assertTrue(font.glyph(HudFont.iconOf(9)) != null, "icone du pistolet");
+
         // fiches d'armes : le pistolet du soldat (objet 9) fait 40 de degats, 64 munitions
         HandWeapons.Weapon pistol = hands.weapon(9);
         assertEquals(40, pistol.damage());

@@ -47,6 +47,8 @@ les modifier ni les convertir sur disque.
 
 Déplacements : ZQSD/WASD ou flèches, souris pour regarder, clic gauche ou Ctrl pour tirer. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
 d'ascenseur, choisir la destination (Entrée pour partir).
+Entrée : continuer après un message de mission. 1 à 4 : arme du corps ou objet ramassé.
+F5 : sauvegarder, F9 : reprendre la partie sauvegardée.
 F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
 Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
@@ -94,7 +96,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Explode` | projectiles et explosions : le jeu recopie sa table à la place des entrées 0x100-0x8FF d'`Objects` ; l'arme n tire l'image 0x100 + 64 n, dont la fiche donne vol, impact, rayon et dégâts de zone | projectiles et impacts dans le moteur |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
-| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
+| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) ; police et icônes de l'interface (entrées 6 et 7, lignes de droite à gauche) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
 
 L'arme vue en main n'est pas une image mais du code : chaque image est un sous-programme
@@ -169,7 +171,10 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Errance des ennemis par le graphe de la carte (nœuds, zones, matrice des prochains sauts), comme l'état 0 du jeu
 - [x] Caractéristiques des armes (fiches de Winsiz) : dégâts, cadence, munitions, portée ; résistance du joueur = force du corps × multiplicateur du niveau ; ennemis armés de leur propre arme
 - [x] Projectiles : images de `Explode` (arme n → image 0x100 + 64 n), vitesse et durée de la fiche d'arme, images d'impact, explosions à zone d'effet (rayon +0x28) ; tirs ennemis esquivables
-- [ ] Sauvegarde, sons ponctuels, état des niveaux revisités ; interface
+- [x] État des niveaux revisités : portes, objets détruits ou ramassés, murs changés, scripts (dont ceux de l'étape)
+- [x] Sauvegarde : points de contrôle des scripts (action 23), F5 / F9 ; fichier dans le dossier de l'utilisateur (`~/.genetic-species-java/partie.properties`)
+- [x] Sons des projectiles (tables 0x800-0x805 de `Explode`)
+- [x] Interface à la police d'origine (Winsiz, entrées 6 et 7) : santé, munitions, icônes des objets portés
 
 ## Crédits
 

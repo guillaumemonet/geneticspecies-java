@@ -449,6 +449,7 @@ final class LevelScene {
                 pk.geometry = g;
                 pk.type = ot;
                 pk.center = new Vector3f(p.column() + 0.5f, 0, p.row() + 0.5f);
+                pk.startCell = p.row() * LevelMap.WIDTH + p.column();
                 pickups.add(pk);
                 objects++;
                 continue;
@@ -746,6 +747,7 @@ final class LevelScene {
         ObjectFrames.ObjectType type;
         Vector3f center;
         boolean taken;
+        int startCell;
     }
 
     /** Decide si le joueur prend l'objet (inventaire plein...). */
@@ -1090,6 +1092,7 @@ final class LevelScene {
         List<Integer> impact;
         float period;
         float impactT = -1;
+        int template;
     }
 
     private final List<Projectile> projectiles = new ArrayList<>();
@@ -1145,6 +1148,10 @@ final class LevelScene {
         // l'image s'inscrit dans une boite de 128 lignes : on la centre sur la hauteur du tir
         p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
         projectiles.add(p);
+        p.template = template;
+        if (sounds != null) {
+            sounds.play(of.sound(ObjectFrames.SoundEvent.ACTION, level.spriteIndex(template)), from);
+        }
         return true;
     }
 
@@ -1211,6 +1218,12 @@ final class LevelScene {
      * $555F0) : ils baissent avec la distance (approximation lineaire de la formule du jeu).
      */
     private void explode(Projectile p) {
+        if (sounds != null) {
+            ObjectFrames of = level.spritesFor(p.template);
+            int k = level.spriteIndex(p.template);
+            int s = of.sound(p.radius > 0 ? ObjectFrames.SoundEvent.DESTROY : ObjectFrames.SoundEvent.IMPACT, k);
+            sounds.play(s, p.pos);
+        }
         p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
         if (p.radius > 0) {
             int area = Math.max(p.areaDamage * 16, p.damage);
@@ -1232,6 +1245,73 @@ final class LevelScene {
         g.removeControl(SpriteAnim.class);
         g.addControl(new SpriteAnim(p.impact, p.period, true, false));
         p.impactT = 0;
+    }
+
+    /**
+     * Etat d'un niveau a garder quand on le quitte (le jeu tient des listes semblables par
+     * niveau en $67E88 : portes verrouillees, objets detruits, objets lâches...).
+     */
+    record State(java.util.Set<Integer> locked, java.util.Set<Integer> unlocked, java.util.Set<Integer> destroyed,
+            java.util.Set<Integer> taken, Map<Integer, Integer> strips) {
+    }
+
+    State snapshot() {
+        java.util.Set<Integer> locked = new java.util.HashSet<>();
+        java.util.Set<Integer> unlocked = new java.util.HashSet<>();
+        for (Door d : doors) {
+            int key = d.cells.iterator().next();
+            (d.locked ? locked : unlocked).add(key);
+        }
+        java.util.Set<Integer> destroyed = new java.util.HashSet<>();
+        for (Target t : targets) {
+            if (!t.alive()) {
+                destroyed.add(t.startCell);
+            }
+        }
+        java.util.Set<Integer> taken = new java.util.HashSet<>();
+        for (Pickup pk : pickups) {
+            if (pk.taken) {
+                taken.add(pk.startCell);
+            }
+        }
+        return new State(locked, unlocked, destroyed, taken, new HashMap<>(stripOverride));
+    }
+
+    /** Remet un niveau dans l'etat ou on l'a laisse (sans sons ni animations). */
+    void restore(State s) {
+        for (Door d : doors) {
+            int key = d.cells.iterator().next();
+            if (s.locked().contains(key)) {
+                d.locked = true;
+            } else if (s.unlocked().contains(key)) {
+                d.locked = false;
+            }
+        }
+        for (Target t : targets) {
+            if (s.destroyed().contains(t.startCell) && t.alive()) {
+                t.deadT = 10f;
+                t.hp = 0;
+                for (int k : t.cells) {
+                    removeSolid(k);
+                }
+                if (t instanceof EnemyActor) {
+                    t.geometry.getParent().setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+                } else {
+                    t.geometry.removeControl(SpriteAnim.class);
+                    setSpriteFrame(t.geometry, t.destroyLast);
+                }
+            }
+        }
+        for (Pickup pk : pickups) {
+            if (s.taken().contains(pk.startCell)) {
+                pk.taken = true;
+                pk.geometry.removeControl(SpriteAnim.class);
+                pk.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            }
+        }
+        for (Map.Entry<Integer, Integer> e : s.strips().entrySet()) {
+            setWallStrip(e.getKey(), e.getValue());
+        }
     }
 
     /** Detruit la cible : cases liberees, son de destruction, images de destruction. */
