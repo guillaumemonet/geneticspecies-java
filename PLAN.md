@@ -55,7 +55,11 @@ Les ordinateurs du décor ouvrent les menus du jeu. C'est la plus grosse partie 
 8. **Plan portable** (M) : Verr. Maj, pavé +/- pour la taille, Ctrl +/- pour la luminosité.
    Il faut d'abord retrouver sa routine et ses données.
 
-## Lot 2 — Joueur (M) — fait sauf l'ejection (b7d5acf, 120ed4a, 99f051e)
+## Lot 2 — Joueur (M) — fait (b7d5acf, 120ed4a, 99f051e, 79b83a2)
+
+Ejection (manuel : Echap) : absente du jeu publie. Les ecrans de touches listent toutes
+les commandes, sans ejection ; Echap y ouvre le menu ($4F79C). Le manuel ne correspond pas
+a cette version.
 
 Fait : hauteur des yeux (+0x58), viseur laser, difficulte (easy : resistance doublee),
 degats des scripts par tick, souffle sur le joueur confirme (le code fullcircle retire
@@ -126,7 +130,7 @@ Reste : +0x60 (6 au niveau 05), +0x62, +0x68, entree 6 de Map, 0x578 de StageNN.
 5. **Grandes images coupées par les murs proches** (P) : explosions.
 6. **Sons communs restants** (P) : +0x70, +0x73, +0x77, +0x78, +0x79.
 
-## Lot 5 — Sauvegarde, fin, finitions (P à M)
+## Lot 5 — Sauvegarde, fin, finitions (P à M) — fin verifiee depuis le niveau 38 (ffd2718)
 
 1. **Sauvegarde** : capsule BioShifter, points de contrôle, zone d'état `StageNN` 0x580-0x581.
    Le format d'origine `S:Genetic.SavedGame` (`$51E84`/`$5B3B0`) est facultatif.
