@@ -552,9 +552,15 @@ public final class Main extends SimpleApplication {
         if (weaponView != null) {
             weaponView.fire();
         }
+        updateHealth();
+        Vector3f from = cam.getLocation().add(cam.getDirection().mult(0.5f));
+        from.y = LevelScene.EYE_HEIGHT - 0.4f;
+        if (w != null && scene.launch(from, cam.getDirection(), w, true, "joueur")) {
+            System.out.printf(Locale.ROOT, "Tir : projectile de l'arme %d (degats %d)%n", w.item(), w.damage());
+            return;
+        }
         LevelScene.Shot s = w == null ? scene.shoot(cam.getLocation(), cam.getDirection())
                 : scene.shoot(cam.getLocation(), cam.getDirection(), w.damage(), Math.max(1.5f, w.range()));
-        updateHealth();
         System.out.printf(Locale.ROOT, "Tir : %s a %.1f cases%s%n", s.what(), s.distance(),
                 s.killed() ? ", detruit" : "");
     }

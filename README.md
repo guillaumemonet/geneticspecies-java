@@ -91,7 +91,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
 | `StageNN.langue` | réseau des ascenseurs (la destination `0xFE` termine la partie) ; **scripts des niveaux** (entrée 0x582 pour l'étape, 0x582 + unité du niveau) : blocs de conditions et d'actions exécutés à chaque image — portes verrouillées, cartes d'accès, corps requis, interrupteurs, minuteries, variables, ordres aux ennemis ; messages traduits (entrée 0x593 + n) | ascenseurs ; interpréteur de scripts (portes, cartes, corps, murs, messages, minuteries, variables, ordres aux ennemis, ambiances sonores) ; patrouilles et sauvegarde à faire |
-| `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
+| `LevelNN.Explode` | projectiles et explosions : le jeu recopie sa table à la place des entrées 0x100-0x8FF d'`Objects` ; l'arme n tire l'image 0x100 + 64 n, dont la fiche donne vol, impact, rayon et dégâts de zone | projectiles et impacts dans le moteur |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
 | `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
@@ -168,7 +168,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Scripts : sources sonores d'ambiance (action 21 : objets dynamiques 0xD80+ dont la table de sons 0xDA0 donne le son en boucle)
 - [x] Errance des ennemis par le graphe de la carte (nœuds, zones, matrice des prochains sauts), comme l'état 0 du jeu
 - [x] Caractéristiques des armes (fiches de Winsiz) : dégâts, cadence, munitions, portée ; résistance du joueur = force du corps × multiplicateur du niveau ; ennemis armés de leur propre arme
-- [ ] Projectiles visibles et explosions à zone d'effet ; sauvegarde, sons ponctuels, état des niveaux revisités ; interface
+- [x] Projectiles : images de `Explode` (arme n → image 0x100 + 64 n), vitesse et durée de la fiche d'arme, images d'impact, explosions à zone d'effet (rayon +0x28) ; tirs ennemis esquivables
+- [ ] Sauvegarde, sons ponctuels, état des niveaux revisités ; interface
 
 ## Crédits
 

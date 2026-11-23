@@ -491,6 +491,8 @@ final class LevelScene {
             targets.add(a);
             enemies++;
         }
+        projectileNode = new Node("projectiles");
+        node.attachChild(projectileNode);
         return node;
     }
 
@@ -546,6 +548,7 @@ final class LevelScene {
         float shootT;
         float cooldown = ATTACK_DELAY * (float) Math.random();
         /** Arme de l'ennemi (fiche +0x4E) : cadence et portee. */
+        fov.gs.data.HandWeapons.Weapon weapon;
         float attackDelay = ATTACK_DELAY;
         float attackRange = ATTACK_RANGE;
         /** Bit 0 de +0x24 dans le jeu : peut se deplacer. */
@@ -623,6 +626,7 @@ final class LevelScene {
                     continue;
                 }
                 e.damage = w.damage();
+                e.weapon = w;
                 e.attackDelay = Math.max(0.3f, w.delaySeconds());
                 e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
             }
@@ -1050,6 +1054,186 @@ final class LevelScene {
                 bestT, killed);
     }
 
+    /** Degats sur une cible (son d'impact, pose « touche ») ; vrai si elle est detruite. */
+    private boolean damage(Target t, int amount) {
+        if (!t.alive()) {
+            return false;
+        }
+        t.hp -= amount;
+        if (sounds != null) {
+            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.IMPACT, t.number), t.center);
+        }
+        if (t instanceof EnemyActor e) {
+            e.hitT = 0.25f;
+            e.alerted = e.canAttack;
+        }
+        if (t.hp <= 0) {
+            destroy(t);
+            return true;
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- projectiles
+
+    /** Projectile en vol, puis son explosion (images d'impact) jusqu'a disparition. */
+    private static final class Projectile {
+        Node pivot;
+        Vector3f pos;
+        Vector3f vel;
+        float life;
+        int damage;
+        int radius;
+        int areaDamage;
+        boolean fromPlayer;
+        String by;
+        List<Integer> impact;
+        float period;
+        float impactT = -1;
+    }
+
+    private final List<Projectile> projectiles = new ArrayList<>();
+    private Node projectileNode;
+
+    /**
+     * Lance le projectile de l'arme {@code w} (images de Explode 0x100 + 64 n : vol
+     * +0x1C/+0x1E ou +0x18/+0x1A, impact +0x18/+0x1A, $53C12). Vitesse = min(+0x0E, 128)
+     * / 256 case par tick, duree +0x12 ticks a 50 Hz. Faux si l'arme n'a pas de projectile.
+     */
+    boolean launch(Vector3f from, Vector3f dir, fov.gs.data.HandWeapons.Weapon w, boolean fromPlayer, String by) {
+        int template = fov.gs.data.Level.EXPLODE_FIRST + w.item() * 64;
+        ObjectFrames of = level.spritesFor(template);
+        byte[] d = of == null ? null : of.descriptor(level.spriteIndex(template));
+        if (d == null || projectileNode == null) {
+            return false;
+        }
+        int destroyFirst = u16(d, 0x18);
+        int destroyLast = u16(d, 0x1A);
+        int flyFirst = u16(d, 0x1C) != 0 ? u16(d, 0x1C) : destroyFirst;
+        int flyLast = u16(d, 0x1C) != 0 ? u16(d, 0x1E) : destroyLast;
+        if (flyFirst == 0 || flyLast < flyFirst || flyLast - flyFirst > 64) {
+            return false;
+        }
+        Geometry g = billboard(projectileNode, flyFirst, from.x, from.z);
+        if (g == null) {
+            return false;
+        }
+        Projectile p = new Projectile();
+        p.pivot = g.getParent();
+        p.pos = from.clone();
+        Vector3f flat = new Vector3f(dir.x, 0, dir.z);
+        if (flat.lengthSquared() < 1e-6f) {
+            return false;
+        }
+        p.vel = flat.normalizeLocal().multLocal(Math.min(w.speed(), 128) / 256f * 50f);
+        p.life = Math.max(0.04f, w.lifetime() / 50f);
+        p.damage = w.damage();
+        p.radius = d[0x28] & 0xFF;
+        p.areaDamage = d[0x29] & 0xFF;
+        p.fromPlayer = fromPlayer;
+        p.by = by;
+        p.period = Math.max(1, d[0x2C] & 0xFF) / 50f;
+        p.impact = new ArrayList<>();
+        for (int f = destroyFirst; f > 0 && f <= destroyLast && p.impact.size() < 64; f++) {
+            p.impact.add(f);
+        }
+        List<Integer> fly = new ArrayList<>();
+        for (int f = flyFirst; f <= flyLast; f++) {
+            fly.add(f);
+        }
+        g.addControl(new SpriteAnim(fly, p.period, false, false));
+        // l'image s'inscrit dans une boite de 128 lignes : on la centre sur la hauteur du tir
+        p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
+        projectiles.add(p);
+        return true;
+    }
+
+    private static final float BOX_UNITS = ObjectFrames.BOX / TEXELS_PER_UNIT;
+
+    private static int u16(byte[] d, int o) {
+        return (d[o] & 0xFF) << 8 | d[o + 1] & 0xFF;
+    }
+
+    /** Vol, collisions et explosions des projectiles. */
+    private void updateProjectiles(float tpf) {
+        tpf = Math.min(tpf, 1f / 30f);       // le premier tour, gonfle par le chargement, ne saute pas le vol
+        for (java.util.Iterator<Projectile> it = projectiles.iterator(); it.hasNext();) {
+            Projectile p = it.next();
+            if (p.impactT >= 0) {
+                p.impactT += tpf;
+                if (p.impactT >= p.impact.size() * p.period) {
+                    p.pivot.removeFromParent();
+                    it.remove();
+                }
+                continue;
+            }
+            p.life -= tpf;
+            float dist = p.vel.length() * tpf;
+            int steps = Math.max(1, (int) Math.ceil(dist / 0.1f));
+            Vector3f step = p.vel.mult(tpf / steps);
+            boolean hit = false;
+            for (int i = 0; i < steps && !hit; i++) {
+                p.pos.addLocal(step);
+                int cx = (int) Math.floor(p.pos.x);
+                int cz = (int) Math.floor(p.pos.z);
+                if (cx < 0 || cz < 0 || cx >= LevelMap.WIDTH || cz >= LevelMap.HEIGHT
+                        || LevelMap.isSolid(level.map().wallCell(cx, cz)) || closedDoorAt(cz * LevelMap.WIDTH + cx)) {
+                    p.pos.subtractLocal(step);
+                    hit = true;
+                    break;
+                }
+                if (p.fromPlayer) {
+                    for (Target t : targets) {
+                        if (t.alive() && FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z)
+                                <= FastMath.sqr(Math.max(0.35f, t.radius * 0.7f))) {
+                            damage(t, p.damage);
+                            hit = true;
+                            break;
+                        }
+                    }
+                } else if (FastMath.sqr(player.x - p.pos.x) + FastMath.sqr(player.z - p.pos.z) <= 0.16f) {
+                    if (playerHit != null) {
+                        playerHit.hit(p.damage, p.by);
+                    }
+                    hit = true;
+                }
+            }
+            if (hit || p.life <= 0) {
+                explode(p);
+            } else {
+                p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
+            }
+        }
+    }
+
+    /**
+     * Fin de vol : images d'impact, et degats de zone si le projectile a un rayon (+0x28,
+     * $555F0) : ils baissent avec la distance (approximation lineaire de la formule du jeu).
+     */
+    private void explode(Projectile p) {
+        p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
+        if (p.radius > 0) {
+            int area = Math.max(p.areaDamage * 16, p.damage);
+            for (Target t : targets) {
+                float d = FastMath.sqrt(FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z));
+                if (t.alive() && d < p.radius) {
+                    damage(t, Math.round(area * (1 - d / p.radius)));
+                }
+            }
+            float d = FastMath.sqrt(FastMath.sqr(player.x - p.pos.x) + FastMath.sqr(player.z - p.pos.z));
+            if (d < p.radius && playerHit != null) {
+                playerHit.hit(Math.round(area * (1 - d / p.radius)), p.by + " (explosion)");
+            }
+        }
+        if (p.impact.isEmpty()) {
+            p.impact.add(-1);                                    // aucune image : disparait au tour suivant
+        }
+        Geometry g = (Geometry) p.pivot.getChild(0);
+        g.removeControl(SpriteAnim.class);
+        g.addControl(new SpriteAnim(p.impact, p.period, true, false));
+        p.impactT = 0;
+    }
+
     /** Detruit la cible : cases liberees, son de destruction, images de destruction. */
     private void destroy(Target t) {
         t.deadT = 0;
@@ -1323,9 +1507,13 @@ final class LevelScene {
                     if (sounds != null) {
                         sounds.play(level.objects().sound(ObjectFrames.SoundEvent.ACTION, a.number), a.center);
                     }
-                    float chance = Math.max(0.2f, 1f - dist / 15f);
-                    if (playerHit != null && Math.random() < chance) {
-                        playerHit.hit(a.damage, "ennemi " + Integer.toHexString(a.number));
+                    String by = "ennemi " + Integer.toHexString(a.number);
+                    Vector3f from = new Vector3f(a.center.x, EYE_HEIGHT - 0.4f, a.center.z).addLocal(dir.mult(0.6f));
+                    if (a.weapon == null || !launch(from, dir, a.weapon, false, by)) {
+                        float chance = Math.max(0.2f, 1f - dist / 15f);
+                        if (playerHit != null && Math.random() < chance) {
+                            playerHit.hit(a.damage, by);
+                        }
                     }
                 }
                 return;
@@ -1580,6 +1768,7 @@ final class LevelScene {
      */
     void update(Vector3f playerPos, float tpf) {
         player.set(playerPos.x, 0, playerPos.z);
+        updateProjectiles(tpf);
         int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
         refreshFlow(key, tpf);
         checkPickups();
@@ -1626,12 +1815,13 @@ final class LevelScene {
 
     private Material spriteMaterial(int frame) {
         return spriteMaterials.computeIfAbsent(frame, f -> {
-            ObjectFrames of = level.objects();
-            if (!of.visible(f)) {
+            ObjectFrames of = level.spritesFor(f);
+            int local = level.spriteIndex(f);
+            if (!of.visible(local)) {
                 return null;
             }
             try {
-                ObjectFrames.Frame fr = of.frame(f);
+                ObjectFrames.Frame fr = of.frame(local);
                 spriteSizes.put(f, new float[]{fr.image().width() / TEXELS_PER_UNIT,
                     fr.image().height() / TEXELS_PER_UNIT});
                 int table = fr.flags() & 0xFF;
