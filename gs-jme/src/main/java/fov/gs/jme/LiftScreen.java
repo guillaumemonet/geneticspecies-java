@@ -19,8 +19,8 @@ import fov.gs.data.StageFile;
  */
 final class LiftScreen {
 
-    /** Assombrissement de la table d'ombrage au niveau 0x60 : x (1 - 0x60/0xFF). */
-    private static final float SHADE = 0x60 / 255f;
+    /** Ligne de la table de l'ecran d'ascenseur appliquee aux rectangles ($5BDB0 : 0x6000). */
+    static final int ROW = 0x60;
     /** Largeur d'une cage (non lue : choisie d'apres l'allure des captures). */
     private static final int SHAFT = 4;
 
@@ -30,12 +30,24 @@ final class LiftScreen {
     private final int screenH;
     private Geometry selected;
     private float t;
+    /** Equivalent premultiplie de T[0x60] de la table +0x34 de l'en-tete. */
+    private ColorRGBA tint = new ColorRGBA(0, 0, 0, 0x60 / 255f);
+
+    /** Couleurs du niveau : ligne 0x60 de la table +0x34 de LevelNN.Alpha. */
+    void setBlend(fov.gs.data.AlphaTables.Blend b) {
+        if (b == null) {
+            return;
+        }
+        int p = b.premultiplied();
+        tint = new ColorRGBA((p >> 16 & 255) / 255f, (p >> 8 & 255) / 255f, (p & 255) / 255f, b.alpha() / 255f);
+    }
 
     LiftScreen(AssetManager assets, int screenW, int screenH) {
         this.assets = assets;
         this.screenW = screenW;
         this.screenH = screenH;
         node.setLocalTranslation(0, 0, 3);
+        // la table remplace l'ancien assombrissement fixe : x (1 - 0x60/0xFF)
     }
 
     Node node() {
@@ -72,16 +84,15 @@ final class LiftScreen {
             return;
         }
         t += tpf;
-        float a = SHADE * (float) Math.abs(Math.sin(t * 4));
-        selected.getMaterial().setColor("Color", new ColorRGBA(0, 0, 0, a));
+        selected.getMaterial().setColor("Color", tint.mult((float) Math.abs(Math.sin(t * 4))));
     }
 
     /** Rectangle assombri, en coordonnees d'ecran du jeu (y vers le bas). */
     private Geometry rect(float x, float y, float w, float h) {
         Geometry q = new Geometry("ombre", new Quad(Math.max(1, w), Math.max(1, h)));
         Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
-        m.setColor("Color", new ColorRGBA(0, 0, 0, SHADE));
-        m.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+        m.setColor("Color", tint.clone());
+        m.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.PremultAlpha);
         q.setMaterial(m);
         q.setQueueBucket(RenderQueue.Bucket.Gui);
         q.setLocalTranslation(x, screenH - y - h, 0);

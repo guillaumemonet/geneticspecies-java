@@ -389,6 +389,16 @@ public final class LevelMap {
         return out;
     }
 
+    /** Entree de LevelNN.Alpha du fond des menus (WORD +0x32, $5AD2A via $5658C). */
+    public int menuBackdropTable() {
+        return Bytes.u16(data, pointer(HEADER) + 0x32);
+    }
+
+    /** Entree de LevelNN.Alpha des rectangles de l'ecran d'ascenseur (WORD +0x34, $5BD54 via $56590). */
+    public int liftScreenTable() {
+        return Bytes.u16(data, pointer(HEADER) + 0x34);
+    }
+
     /**
      * Entree de LevelNN.Alpha qui colore les fiches d'objets et de creatures affichees par
      * le jeu (WORD +0x3C, $4F930 via $565A0).

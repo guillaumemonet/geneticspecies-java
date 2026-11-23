@@ -55,7 +55,7 @@ En plus : ZQSD/WASD, souris pour regarder, clic gauche ou Ctrl pour tirer, clic 
 sonde, 1 à 3 comme F1 à F3, E comme Espace. Entrée : continuer après un message de mission.
 F5 : sauvegarder, F9 : reprendre (la mort ramène au dernier point de contrôle ou BioShifter).
 Langue des messages et briefings : `-Dgs.langue=French` (anglais par défaut).
-F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
+Vue toujours horizontale, comme le jeu. Vol libre sans collisions : `-Dgs.fly=true` puis F (débogage). Page suivante / précédente : changer de niveau.
 Échap pour quitter (dans le jeu, Échap éjecte du corps hôte : pas encore reproduit).
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
@@ -188,6 +188,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Écran d'ascenseur comme le jeu ($5BBF0) : la vue est assombrie sur les rectangles des niveaux de l'étape et sur les cages qui les relient (entrées 0x00-0x17F des fichiers `StageNN`), l'étage choisi pulse ; haut / bas, Entrée. La fin (`0xFE`) n'est proposée qu'au niveau 38 : choix de ma part, l'original la propose aussi dans les cabines de départ des niveaux 01 et 11
 - [x] Scripts : sons (action 18), éclairage du niveau (actions 25 et 26, courbe d'assombrissement), animations d'objets (actions 10 et 11) ; capsule bioshifter = sauvegarde (messages 98 et 99). Les pistes du CD audio (action 20) ne font pas partie de la publication
 - [x] Objets explosifs (citernes…) : souffle du jeu (carré +0x28, dégâts +0x29/+0x2A selon la distance de Manhattan, 17 ticks de délai), coques invisibles qui prennent feu, réactions en chaîne
+- [x] Fond des menus ($5AD00) : motif de `Winsiz` (entrée 5, 320 × 250) passé par la table `Alpha` de l'en-tête +0x32, en fondu ; écran d'ascenseur avec sa table +0x34 (ligne 0x60)
 - [x] Messages à la police du jeu (Winsiz), lignes centrées, couleur par la table `LevelNN.Alpha` choisie par le script ($50928)
 - [x] Scripts : condition 18 (toujours fausse, $517D8) ; actions 7 (table d'ombrage du rendu : éclairage rouge d'alerte, table 13 du niveau 02), 8 (effet au contact d'un objet, +0x14 : barrières qui blessent, coupées par les scripts), 16 (minuterie à l'écran), 19 (objet en main retiré), 27 (élan annulé)
 - [x] Armes : son de départ du projectile, clic à vide, rechargement tous les +0x08 coups (son et délai +0x26), son au choix de l'arme

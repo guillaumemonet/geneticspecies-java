@@ -151,6 +151,8 @@ public final class Main extends SimpleApplication {
     private BitmapText messageText;
     /** Messages a la police et aux couleurs du jeu ; messageText ne sert qu'a defaut. */
     private MessageView messageView;
+    /** Fond des ecrans de menu (ascenseur, pause). */
+    private Backdrop backdrop;
 
     private void setMessage(String text, int table) {
         messageText.setText(text);
@@ -263,6 +265,14 @@ public final class Main extends SimpleApplication {
             if (font != null) {
                 hudView = new Hud(font, assetManager, cam.getWidth(), cam.getHeight());
                 guiNode.attachChild(hudView.node());
+                try {
+                    backdrop = new Backdrop(fov.gs.data.MenuBackdrop.read(data), assetManager,
+                            cam.getWidth(), cam.getHeight());
+                    backdrop.setLevel(level.alpha(), level.palette(), level.map().menuBackdropTable());
+                    guiNode.attachChild(backdrop.node());
+                } catch (IOException | RuntimeException e) {
+                    System.err.println("Fond des menus illisible : " + e.getMessage());
+                }
                 messageView = new MessageView(font, assetManager, cam.getWidth(), cam.getHeight());
                 messageView.setLevel(level.alpha(), level.palette());
                 guiNode.attachChild(messageView.node());
@@ -510,6 +520,9 @@ public final class Main extends SimpleApplication {
         if (messageView != null) {
             messageView.setLevel(lvl.alpha(), lvl.palette());
         }
+        if (backdrop != null) {
+            backdrop.setLevel(lvl.alpha(), lvl.palette(), lvl.map().menuBackdropTable());
+        }
         List<LevelMap.Start> arrivals = lvl.map().arrivals();
         LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
         cam.setLocation(new Vector3f(at.x() / (float) LevelMap.CELL_UNITS, LevelScene.EYE_HEIGHT,
@@ -643,7 +656,12 @@ public final class Main extends SimpleApplication {
             liftScreen = new LiftScreen(assetManager, cam.getWidth(), cam.getHeight());
             guiNode.attachChild(liftScreen.node());
         }
+        liftScreen.setBlend(level.alpha().exists(level.map().liftScreenTable())
+                ? level.alpha().fit(level.map().liftScreenTable(), LiftScreen.ROW, level.palette()) : null);
         liftScreen.show(stage, d.level());
+        if (backdrop != null) {
+            backdrop.show(true);
+        }
     }
 
     /** Haut (-1) ou bas (+1) dans la liste de la cabine ($5BC66). */
@@ -694,9 +712,15 @@ public final class Main extends SimpleApplication {
             String t = exeTexts == null ? null : exeTexts.find("pause");
             setMessage(t == null ? "- pause -" : t, infoTable());
             flyCam.setEnabled(false);
+            if (backdrop != null) {
+                backdrop.show(true);
+            }
         } else {
             setMessage("", -1);
             flyCam.setEnabled(true);
+            if (backdrop != null) {
+                backdrop.show(false);
+            }
         }
     }
 
@@ -1786,6 +1810,7 @@ public final class Main extends SimpleApplication {
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
             if ((weaponView == null || child != weaponView.node()) && child != messageText
                     && (messageView == null || child != messageView.node())
+                    && (backdrop == null || child != backdrop.node())
                     && (hudView == null || child != hudView.node())
                     && (briefing == null || child != briefing.node())
                     && (outro == null || child != outro.node())
@@ -1802,6 +1827,9 @@ public final class Main extends SimpleApplication {
         if (liftScreen != null) {
             liftScreen.hide();
         }
+        if (backdrop != null) {
+            backdrop.show(false);
+        }
         if (liftText != null) {
             liftText.setText("");
         }
@@ -1809,6 +1837,9 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (backdrop != null) {
+            backdrop.update(tpf);
+        }
         if (paused) {
             countShot();
             return;
