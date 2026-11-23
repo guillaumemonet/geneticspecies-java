@@ -1935,7 +1935,7 @@ public final class Main extends SimpleApplication {
         cam.setLocation(bodyPos);
         cam.setRotation(bodyRot);
         if (target != null) {
-            if (target.stunT > 0) {
+            if (target.stunned()) {
                 takeOver(target);
                 playCommon(LevelMap.CommonSound.TAKEOVER);
                 return;                                // pas de cout apres une prise ($50C80)
@@ -1969,8 +1969,9 @@ public final class Main extends SimpleApplication {
         LevelScene.EnemyActor shell = scene.addEnemy(oldType, bodyPos.x, bodyPos.z, facing.negate(), e.startCell);
         if (shell != null) {
             shell.hp = Math.max(1, shell.hp - oldDamage);
-            shell.stunT = LevelScene.STUN_SECONDS;
-            shell.energy = -1;
+            // l'ancien corps reste etourdi (etat 2) : son energie remonte d'un point par tick
+            shell.energy = -(int) (LevelScene.STUN_SECONDS * 50);
+            scene.command(shell, 2);
         }
         body = (e.number - 0x900) / 0x40 + 1;
         applyBodySpeeds();
@@ -2565,6 +2566,12 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        // souris : recapturee des qu'aucun ecran ne la libere (perte du focus de la fenetre...)
+        boolean freeCursor = paused || menu != null && menu.isOpen();
+        if (!freeCursor && inputManager.isCursorVisible() && !Boolean.getBoolean("gs.fly")) {
+            flyCam.setEnabled(true);
+            inputManager.setCursorVisible(false);
+        }
         if (backdrop != null) {
             backdrop.update(tpf);
         }

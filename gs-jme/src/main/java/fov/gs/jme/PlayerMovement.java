@@ -196,7 +196,19 @@ final class PlayerMovement implements ActionListener {
         cam.setLocation(p);
     }
 
+    /**
+     * Rayon du joueur : le jeu traite le joueur comme un point, tenu loin des murs par les
+     * cases de marge (0x0800) ; la ou il n'y en a pas, la camera jME (plan proche a 0,05)
+     * finirait par voir au travers d'un mur colle. 0,2 case laisse les couloirs d'une case.
+     */
+    static final float RADIUS = 0.2f;
+
     private boolean walkable(float x, float z) {
-        return scene.isWalkable((int) Math.floor(x), (int) Math.floor(z)) && !scene.enemyAt(x, z);
+        return cellOk(x, z) && cellOk(x + RADIUS, z) && cellOk(x - RADIUS, z)
+                && cellOk(x, z + RADIUS) && cellOk(x, z - RADIUS) && !scene.enemyAt(x, z);
+    }
+
+    private boolean cellOk(float x, float z) {
+        return scene.isWalkable((int) Math.floor(x), (int) Math.floor(z));
     }
 }
