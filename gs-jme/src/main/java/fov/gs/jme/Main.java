@@ -158,12 +158,27 @@ public final class Main extends SimpleApplication {
     private GlyphPainter glyphs;
     private MenuScreen menu;
     private final Preferences prefs = new Preferences(Preferences.defaultFile());
+    /** Plan portable (Verr. Maj) et cases connues de chaque niveau visite. */
+    private MapOverlay mapOverlay;
+    private final java.util.Map<String, byte[]> knownCells = new java.util.HashMap<>();
+    private boolean ctrlHeld;
     /** « disconnect » : l'ecran « transmission terminated » reste un instant puis se ferme. */
     private float menuCloseT = -1;
 
-    /** Table de l'element choisi des menus : l'en-tete +0x3A (non encore confirme dans $5A4A8). */
-    private int menuHighlightTable() {
-        return level == null ? 3 : level.map().menuHighlightTable();
+    /** Pave du curseur des menus : ligne 0x50 de la table +0x34 ($5AB26), premultiplie. */
+    private static ColorRGBA menuCursor(Level lv) {
+        int t = lv.map().liftScreenTable();
+        if (!lv.alpha().exists(t)) {
+            return new ColorRGBA(0.3f, 0.3f, 0.3f, 0.3f);
+        }
+        fov.gs.data.AlphaTables.Blend b = lv.alpha().fit(t, 0x50, lv.palette());
+        if (b.alpha() < 128) {
+            // la ligne 0x50 ramene les couleurs vers des gris moyens (0 -> 3B3B3B, 128 -> 464646) :
+            // effet non lineaire que l'equivalent alpha efface presque ; gris a moitie opaque
+            return new ColorRGBA(0.2f, 0.2f, 0.2f, 0.55f);
+        }
+        int p = b.premultiplied();
+        return new ColorRGBA((p >> 16 & 255) / 255f, (p >> 8 & 255) / 255f, (p & 255) / 255f, b.alpha() / 255f);
     }
 
     /** Ouvre un ecran du jeu sur le fond des menus ; le jeu s'arrete pendant ce temps. */
@@ -312,8 +327,27 @@ public final class Main extends SimpleApplication {
         }
 
         @Override
+        public void shown(fov.gs.data.GameMenus.Page page) {
+            // « view area blueprint » ($5BB0A) : plan de la station, niveau courant qui pulse
+            if (page.index() == fov.gs.data.GameMenus.BLUEPRINT && stage != null) {
+                if (liftScreen == null) {
+                    liftScreen = new LiftScreen(assetManager, cam.getWidth(), cam.getHeight());
+                    guiNode.attachChild(liftScreen.node());
+                }
+                liftScreen.setBlend(level.alpha().exists(level.map().liftScreenTable())
+                        ? level.alpha().fit(level.map().liftScreenTable(), LiftScreen.ROW, level.palette()) : null);
+                liftScreen.show(stage, Integer.parseInt(level.number(), 16));
+            } else if (liftScreen != null && liftMenu == null) {
+                liftScreen.hide();
+            }
+        }
+
+        @Override
         public void closed() {
             menuCloseT = -1;
+            if (liftScreen != null && liftMenu == null) {
+                liftScreen.hide();
+            }
             if (backdrop != null && !paused) {
                 backdrop.show(false);
             }
@@ -718,7 +752,7 @@ public final class Main extends SimpleApplication {
                     glyphs = new GlyphPainter(font, assetManager, cam.getHeight());
                     glyphs.setLevel(level.alpha(), level.palette());
                     menu = new MenuScreen(gameMenus, glyphs, new MenuActions(), cam.getWidth(), cam.getHeight());
-                    menu.setTables(infoTable(), menuHighlightTable());
+                    menu.setTables(infoTable(), menuCursor(level), assetManager);
                     guiNode.attachChild(menu.node());
                 }
                 messageView = new MessageView(font, assetManager, cam.getWidth(), cam.getHeight());
@@ -838,6 +872,37 @@ public final class Main extends SimpleApplication {
                 openMenu(fov.gs.data.GameMenus.ESCAPE);
             }
         }, "MenuJeu", "Tilde");
+        // plan portable : Verr. Maj ; pave + / - taille ; Ctrl + pave + / - luminosite (manuel)
+        inputManager.addMapping("Plan", new KeyTrigger(KeyInput.KEY_CAPITAL), new KeyTrigger(KeyInput.KEY_TAB));
+        inputManager.addMapping("PlanPlus", new KeyTrigger(KeyInput.KEY_ADD));
+        inputManager.addMapping("PlanMoins", new KeyTrigger(KeyInput.KEY_SUBTRACT));
+        inputManager.addMapping("Ctrl", new KeyTrigger(KeyInput.KEY_LCONTROL), new KeyTrigger(KeyInput.KEY_RCONTROL));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (name.equals("Ctrl")) {
+                ctrlHeld = pressed;
+                return;
+            }
+            if (!pressed || mapOverlay == null) {
+                return;
+            }
+            switch (name) {
+                case "Plan" -> mapOverlay.toggle();
+                case "PlanPlus" -> {
+                    if (ctrlHeld) {
+                        mapOverlay.luminance(1);
+                    } else {
+                        mapOverlay.resize(1);
+                    }
+                }
+                default -> {
+                    if (ctrlHeld) {
+                        mapOverlay.luminance(-1);
+                    } else {
+                        mapOverlay.resize(-1);
+                    }
+                }
+            }
+        }, "Plan", "PlanPlus", "PlanMoins", "Ctrl");
         // pause (F10) avec le texte de l'executable ; regarder derriere soi (antislash, tenue)
         inputManager.addMapping("Pause", new KeyTrigger(KeyInput.KEY_F10), new KeyTrigger(KeyInput.KEY_PAUSE));
         inputManager.addMapping("Derriere", new KeyTrigger(KeyInput.KEY_BACKSLASH));
@@ -972,6 +1037,9 @@ public final class Main extends SimpleApplication {
             String c = System.getProperty("gs.code");                // essais : code tape dans « level code »
             applyCode(gameMenus.codes().indexOf(c), c);
         }
+                if (Boolean.getBoolean("gs.map") && mapOverlay != null) {
+            mapOverlay.toggle();                                     // essais : plan ouvert
+        }
                 if (System.getProperty("gs.menu") != null) {
             openMenu(Integer.getInteger("gs.menu", 0));      // essais : ecran de menu du jeu
         }
@@ -1044,9 +1112,17 @@ public final class Main extends SimpleApplication {
         if (backdrop != null) {
             backdrop.setLevel(lvl.alpha(), lvl.palette(), lvl.map().menuBackdropTable());
         }
+        if (mapOverlay == null) {
+            mapOverlay = new MapOverlay(assetManager, cam.getWidth(), cam.getHeight());
+            guiNode.attachChild(mapOverlay.node());
+        }
+        if (level != null && level != lvl) {
+            knownCells.put(level.number(), mapOverlay.known());
+        }
+        mapOverlay.setLevel(lvl, knownCells.get(lvl.number()));
         if (glyphs != null) {
             glyphs.setLevel(lvl.alpha(), lvl.palette());
-            menu.setTables(lvl.map().infoTextTable(), menuHighlightTable());
+            menu.setTables(lvl.map().infoTextTable(), menuCursor(lvl), assetManager);
         }
         List<LevelMap.Start> arrivals = lvl.map().arrivals();
         LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
@@ -2371,6 +2447,7 @@ public final class Main extends SimpleApplication {
                     && (messageView == null || child != messageView.node())
                     && (backdrop == null || child != backdrop.node())
                     && (menu == null || child != menu.node()) && child != liftTitles
+                    && (mapOverlay == null || child != mapOverlay.node())
                     && (hudView == null || child != hudView.node())
                     && (briefing == null || child != briefing.node())
                     && (outro == null || child != outro.node())
@@ -2407,6 +2484,9 @@ public final class Main extends SimpleApplication {
         }
         if (menu != null && menu.isOpen()) {
             menu.update(tpf);
+            if (liftScreen != null) {
+                liftScreen.update(tpf);
+            }
             if (menuCloseT > 0) {
                 menuCloseT -= tpf;
                 if (menuCloseT <= 0) {
@@ -2444,6 +2524,9 @@ public final class Main extends SimpleApplication {
             }
         }
         updateHelp(tpf);
+        if (mapOverlay != null && !probing) {
+            mapOverlay.update(cam.getLocation(), cam.getDirection(), tpf);
+        }
         if (respawnT >= 0) {
             respawnT -= tpf;
             if (respawnT < 0) {

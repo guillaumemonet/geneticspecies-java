@@ -50,7 +50,7 @@ Maj droite pour courir, Alt droite pour tirer, Espace pour ouvrir une porte, act
 ou choisir un étage dans un ascenseur (haut/bas, Entrée pour partir), F1 à F3 pour l'arme du corps
 et les deux objets portés (au-dessus d'un objet, inventaire plein : F2/F3 l'échangent), Help (ici H
 ou Inser, tenue ; avec Maj : la créature incarnée) pour la fiche de l'objet en main, Suppr pour la
-sonde de transfert, antislash pour regarder derrière soi, F10 pour la pause.
+sonde de transfert, antislash pour regarder derrière soi, F10 pour la pause, Verr. Maj pour le plan.
 En plus : ZQSD/WASD, souris pour regarder, clic gauche ou Ctrl pour tirer, clic droit ou B pour la
 sonde, 1 à 3 comme F1 à F3, E comme Espace. Entrée : continuer après un message de mission.
 F5 : sauvegarder, F9 : reprendre (la mort ramène au dernier point de contrôle ou BioShifter).
@@ -190,6 +190,9 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Objets explosifs (citernes…) : souffle du jeu (carré +0x28, dégâts +0x29/+0x2A selon la distance de Manhattan, 17 ticks de délai), coques invisibles qui prennent feu, réactions en chaîne
 - [x] Panneaux 0x0Dxx sans axe (deux premiers octets des paramètres nuls) : blocs pleins à quatre faces (caissons d1f du niveau 01, consoles d04 du niveau 02)
 - [x] Menus du jeu lus dans `GeneticSpecies.Exe` (table $53E08, textes depuis $11788, tracé $5A4A8 : positions au quart de ligne, écriture caractère par caractère) : terminaux muraux (attribut de texture bit 9 : menu du jeu, bit 10 : mot de passe), Échap (menu 37), informations, crédits, réglages (préférences enregistrées dans `~/.genetic-species-java/preferences.properties`), langues, touches redéfinissables, ascenseur (« decklift selector », « decklift failure »)
+- [x] Codes de niveau et de triche tapés dans « level code » (liste lue dans l'exécutable, $600A2) ; niveaux absents de la publication signalés
+- [x] Plan portable (Verr. Maj ou Tab ; pavé + / − taille, Ctrl + pavé + / − luminosité) : fenêtre en haut à gauche, une case par pixel, cases connues par la table +0x30 ($52730) ; « view area blueprint » : plan de la station. Le jeu reporte au chargement les cases marquées 0x0200 ; leur ajout en cours de partie n'est pas retrouvé (ici : murs vus)
+- [x] Curseur des menus : pavé sur le premier caractère de l'élément choisi (table +0x34, ligne 0x50, $5AB26 ; plancher de contraste, l'effet de la table n'étant pas linéaire)
 - [x] Fond des menus ($5AD00) : motif de `Winsiz` (entrée 5, 320 × 250) passé par la table `Alpha` de l'en-tête +0x32, en fondu ; écran d'ascenseur avec sa table +0x34 (ligne 0x60)
 - [x] Messages à la police du jeu (Winsiz), lignes centrées, couleur par la table `LevelNN.Alpha` choisie par le script ($50928)
 - [x] Scripts : condition 18 (toujours fausse, $517D8) ; actions 7 (table d'ombrage du rendu : éclairage rouge d'alerte, table 13 du niveau 02), 8 (effet au contact d'un objet, +0x14 : barrières qui blessent, coupées par les scripts), 16 (minuterie à l'écran), 19 (objet en main retiré), 27 (élan annulé)
