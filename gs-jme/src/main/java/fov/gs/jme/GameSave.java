@@ -70,6 +70,10 @@ final class GameSave {
             p.setProperty(k + "ramasses", join(s.taken()));
             p.setProperty(k + "murs", s.strips().entrySet().stream().map(m -> m.getKey() + ":" + m.getValue())
                     .collect(Collectors.joining(",")));
+            if (s.touch() != null) {
+                p.setProperty(k + "contacts", s.touch().entrySet().stream().map(m -> m.getKey() + ":" + m.getValue())
+                        .collect(Collectors.joining(",")));
+            }
             if (e.getValue().script() != null) {
                 p.setProperty(k + "script", Base64.getEncoder().encodeToString(e.getValue().script()));
             }
@@ -117,7 +121,7 @@ final class GameSave {
                         new HashSet<>(ints(p.getProperty(k + "deverrouillees", ""))),
                         new HashSet<>(ints(p.getProperty(k + "detruits", ""))),
                         new HashSet<>(ints(p.getProperty(k + "ramasses", ""))),
-                        pairs(p.getProperty(k + "murs", "")));
+                        pairs(p.getProperty(k + "murs", "")), pairs(p.getProperty(k + "contacts", "")));
                 String script = p.getProperty(k + "script");
                 g.levels.put(lv, new LevelMemory(s, script == null ? null : Base64.getDecoder().decode(script)));
             } else if (name.startsWith("etape.")) {

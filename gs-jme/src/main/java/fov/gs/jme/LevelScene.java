@@ -86,6 +86,7 @@ final class LevelScene {
         root.attachChild(walls());
         root.attachChild(floorAndCeiling());
         root.attachChild(sprites());
+        initTouchEffects();
         return root;
     }
 
@@ -1413,7 +1414,7 @@ final class LevelScene {
      * niveau en $67E88 : portes verrouillees, objets detruits, objets lâches...).
      */
     record State(java.util.Set<Integer> locked, java.util.Set<Integer> unlocked, java.util.Set<Integer> destroyed,
-            java.util.Set<Integer> taken, Map<Integer, Integer> strips) {
+            java.util.Set<Integer> taken, Map<Integer, Integer> strips, Map<Integer, Integer> touch) {
     }
 
     State snapshot() {
@@ -1436,7 +1437,7 @@ final class LevelScene {
                 taken.add(pk.startCell);
             }
         }
-        return new State(locked, unlocked, destroyed, taken, new HashMap<>(stripOverride));
+        return new State(locked, unlocked, destroyed, taken, new HashMap<>(stripOverride), new HashMap<>(touchOverride));
     }
 
     /** Remet un niveau dans l'etat ou on l'a laisse (sans sons ni animations). */
@@ -1460,6 +1461,7 @@ final class LevelScene {
                     t.geometry.getParent().setCullHint(com.jme3.scene.Spatial.CullHint.Always);
                 } else {
                     t.geometry.removeControl(SpriteAnim.class);
+                    t.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
                     setSpriteFrame(t.geometry, t.destroyLast);
                 }
             }
@@ -1474,6 +1476,72 @@ final class LevelScene {
         for (Map.Entry<Integer, Integer> e : s.strips().entrySet()) {
             setWallStrip(e.getKey(), e.getValue());
         }
+        if (s.touch() != null) {
+            for (Map.Entry<Integer, Integer> e : s.touch().entrySet()) {
+                setTouchEffect(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- contact
+
+    /**
+     * Effet au contact des objets (+0x14 de la fiche, signe ; -80 pour les barrieres
+     * invisibles 4 du niveau 02) : ajoute a la sante du joueur ($53956, qui retire la
+     * valeur des degats subis) quand il est sur une case de declencheurs (bit 7) a cote de
+     * l'objet. Le jeu passe la case du joueur et ses voisines ($56FA0) au plus une fois par
+     * tick, dans le code du deplacement.
+     */
+    private final Map<Integer, Integer> touchEffect = new HashMap<>();
+    private final Map<Integer, Integer> touchOverride = new HashMap<>();
+
+    private void initTouchEffects() {
+        touchEffect.clear();
+        for (LevelMap.Placement p : level.map().placements()) {
+            int t = p.type();
+            if (t > 0xFF && (t >> 8) != 0x0D) {
+                continue;
+            }
+            byte[] d = level.objects().descriptor(t);
+            if (d != null) {
+                int v = (short) ((d[0x14] & 0xFF) << 8 | d[0x15] & 0xFF);
+                if (v != 0) {
+                    touchEffect.put(p.row() * LevelMap.WIDTH + p.column(), v);
+                }
+            }
+        }
+    }
+
+    /** Action 8 des scripts : nouvel effet de l'objet de la case (0 : barriere coupee). */
+    void setTouchEffect(int cell, int value) {
+        touchOverride.put(cell, value);
+        if (value == 0) {
+            touchEffect.remove(cell);
+        } else {
+            touchEffect.put(cell, value);
+        }
+    }
+
+    /** Somme des effets au contact autour du joueur, 0 hors des cases de declencheurs. */
+    int touchEffectAt(Vector3f where) {
+        if (touchEffect.isEmpty()) {
+            return 0;
+        }
+        int x = (int) Math.floor(where.x);
+        int z = (int) Math.floor(where.z);
+        if (x < 0 || z < 0 || x >= LevelMap.WIDTH || z >= LevelMap.HEIGHT
+                || (level.map().wallCell(x, z) & 0x80) == 0) {
+            return 0;
+        }
+        int sum = 0;
+        int[][] around = {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}};
+        for (int[] o : around) {
+            Integer v = touchEffect.get((z + o[1]) * LevelMap.WIDTH + x + o[0]);
+            if (v != null) {
+                sum += v;
+            }
+        }
+        return sum;
     }
 
     /** Detruit la cible : cases liberees, son de destruction, images de destruction. */

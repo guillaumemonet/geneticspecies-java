@@ -143,6 +143,20 @@ public final class Main extends SimpleApplication {
     private java.util.Set<Integer> touchedLocked = java.util.Set.of();
     private boolean switchUsed;
     private BitmapText messageText;
+    /** Messages a la police et aux couleurs du jeu ; messageText ne sert qu'a defaut. */
+    private MessageView messageView;
+
+    private void setMessage(String text, int table) {
+        messageText.setText(text);
+        if (messageView != null) {
+            messageView.setText(text, table);
+        }
+    }
+
+    /** Table de couleur des messages que le moteur affiche lui-meme (fiches : en-tete +0x3C). */
+    private int infoTable() {
+        return level == null ? 1 : level.map().infoTextTable();
+    }
     private float messageT;
     /** Duree minimale d'un message ponctuel devant un message repete en boucle. */
     private static final float MESSAGE_HOLD = 3f;
@@ -243,6 +257,10 @@ public final class Main extends SimpleApplication {
             if (font != null) {
                 hudView = new Hud(font, assetManager, cam.getWidth(), cam.getHeight());
                 guiNode.attachChild(hudView.node());
+                messageView = new MessageView(font, assetManager, cam.getWidth(), cam.getHeight());
+                messageView.setLevel(level.alpha(), level.palette());
+                guiNode.attachChild(messageView.node());
+                messageText.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
                 healthText.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         } catch (IOException | RuntimeException e) {
@@ -447,9 +465,12 @@ public final class Main extends SimpleApplication {
         if (!"off".equals(System.getProperty("gs.shade"))) {
             // assombrissement a la distance calcule comme le jeu (en-tete du niveau, $5E626)
             fpp = new FilterPostProcessor(assetManager);
-            shadeFilter = new ShadeFilter(lvl.map());
+            shadeFilter = new ShadeFilter(lvl.map(), lvl.alpha(), lvl.palette());
             fpp.addFilter(shadeFilter);
             viewPort.addProcessor(fpp);
+        }
+        if (messageView != null) {
+            messageView.setLevel(lvl.alpha(), lvl.palette());
         }
         List<LevelMap.Start> arrivals = lvl.map().arrivals();
         LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
@@ -594,6 +615,55 @@ public final class Main extends SimpleApplication {
         }
         liftChoice = next;
         showLiftChoice();
+    }
+
+    /** Temps accumule pour le contact, applique au plus une fois par tick ($56504). */
+    private float touchClock;
+
+    /**
+     * Contact des objets voisins (+0x14), dans le code du deplacement du jeu : seulement
+     * quand le joueur bouge, une fois par tick au plus.
+     */
+    private void touch(Vector3f before, float tpf) {
+        if (before.distanceSquared(cam.getLocation()) < 1e-8f || respawnT >= 0) {
+            return;
+        }
+        touchClock += tpf;
+        while (touchClock >= 1f / 50f && respawnT < 0) {
+            touchClock -= 1f / 50f;
+            int v = scene.touchEffectAt(cam.getLocation());
+            if (v < 0) {
+                playerHit(-v, "contact d'un objet");
+            } else if (v > 0 && health < maxHealth) {
+                health = Math.min(maxHealth, health + v);
+                updateHealth();
+            }
+        }
+    }
+
+    /** Minuterie des scripts (action 16), en chiffres de la police du jeu. */
+    private Node timerNode;
+    private float timerShownAt;
+    private int timerShown = -1;
+
+    private void showTimer(int value) {
+        timerShownAt = clock;
+        if (hudView == null) {
+            return;
+        }
+        if (timerNode == null) {
+            timerNode = new Node("minuterie");
+            guiNode.attachChild(timerNode);
+        }
+        int v = Math.floorMod(value, 10000);
+        if (v == timerShown && !timerNode.getChildren().isEmpty()) {
+            return;
+        }
+        timerShown = v;
+        timerNode.detachAllChildren();
+        float h = cam.getHeight() / 12f;
+        hudView.label(timerNode, String.format(Locale.ROOT, "%04d", v), cam.getWidth() / 2f - 2.2f * h,
+                cam.getHeight() - 1.4f * h, h);
     }
 
     private void playerHit(int damage, String by) {
@@ -1184,7 +1254,7 @@ public final class Main extends SimpleApplication {
     private void showStageMessage(int n) {
         String text = stage == null ? null : stage.message(n);
         if (text != null && !text.isEmpty()) {
-            messageText.setText(text);
+            setMessage(text, infoTable());
             messageT = 4f;
             messageShownAt = clock;
             System.out.println("Message " + n + " : " + text.replace('\n', ' '));
@@ -1192,7 +1262,7 @@ public final class Main extends SimpleApplication {
     }
 
     private void showMessage(String text) {
-        messageText.setText(text);
+        setMessage(text, infoTable());
         messageT = 3f;
     }
 
@@ -1209,7 +1279,7 @@ public final class Main extends SimpleApplication {
         levelScript = l == null ? null : new fov.gs.data.LevelScript(l, scriptVars, scriptLong);
         stageScript = g == null ? null : new fov.gs.data.LevelScript(g, scriptVars, scriptLong);
         levelEntered = true;
-        messageText.setText("");
+        setMessage("", -1);
         reportedActions.clear();
     }
 
@@ -1234,7 +1304,7 @@ public final class Main extends SimpleApplication {
         if (messageT > 0) {
             messageT -= tpf;
             if (messageT <= 0) {
-                messageText.setText("");
+                setMessage("", -1);
             }
         }
     }
@@ -1385,7 +1455,7 @@ public final class Main extends SimpleApplication {
                 System.out.println("Message " + number + " : " + text.replace('\n', ' '));
                 messageShownAt = clock;
             }
-            messageText.setText(text);
+            setMessage(text, table);
             messageT = 6f;
         }
 
@@ -1468,6 +1538,38 @@ public final class Main extends SimpleApplication {
         }
 
         @Override
+        public void setShadeTable(int entry) {
+            if (shadeFilter != null && shadeFilter.setTable(entry)) {
+                System.out.println("Script : table d'ombrage " + entry + " de LevelNN.Alpha");
+            }
+        }
+
+        @Override
+        public void setTouchEffect(int cell, int value) {
+            scene.setTouchEffect(cell, value);
+        }
+
+        @Override
+        public void showTimer(int value, int colour) {
+            Main.this.showTimer(value);
+        }
+
+        @Override
+        public void removeHeldItem() {
+            if (selected > 0 && selected <= inventory.size()) {
+                inventory.remove(selected - 1);
+                selected = 0;
+                equip();
+                updateHealth();
+            }
+        }
+
+        @Override
+        public void stopPlayer() {
+            // pas d'elan dans notre deplacement : rien a annuler
+        }
+
+        @Override
         public void unsupported(int code, int a, int b) {
             if (reportedActions.add(code)) {
                 System.out.printf(Locale.ROOT, "Script : action %d (%d, %d) non reproduite%n", code, a, b);
@@ -1532,6 +1634,7 @@ public final class Main extends SimpleApplication {
         setDisplayFps(false);
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
             if ((weaponView == null || child != weaponView.node()) && child != messageText
+                    && (messageView == null || child != messageView.node())
                     && (hudView == null || child != hudView.node())
                     && (briefing == null || child != briefing.node())
                     && (outro == null || child != outro.node())
@@ -1609,9 +1712,14 @@ public final class Main extends SimpleApplication {
             scene.update(bodyPos, tpf);
         } else {
             if (liftMenu == null) {
+                Vector3f before = cam.getLocation().clone();
                 movement.update(tpf);
+                touch(before, tpf);
             }
             scene.update(cam.getLocation(), tpf);
+            if (timerNode != null && clock - timerShownAt > 0.25f) {
+                timerNode.detachAllChildren();            // le script a cesse d'afficher la minuterie
+            }
         }
         if (weaponView != null) {
             weaponView.update(tpf);
