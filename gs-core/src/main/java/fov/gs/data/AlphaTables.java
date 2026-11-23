@@ -67,6 +67,39 @@ public final class AlphaTables {
         }
     }
 
+    private TrueColorTables trueColor;
+
+    /** Tables 24 bits du jeu : {@link #fit} et {@link #shadeRgb} les preferent quand elles sont la. */
+    public void setTrueColor(TrueColorTables t) {
+        this.trueColor = t;
+    }
+
+    /** Vrai si les tables 24 bits du jeu sont utilisees. */
+    public boolean hasTrueColor() {
+        return trueColor != null;
+    }
+
+    /** Tables 24 bits [sprites, ombrage] de l'entree, d'apres sa signature ; null sans fichier 24 bits. */
+    private int[] trueTables(int entry) {
+        if (trueColor == null || !exists(entry)) {
+            return null;
+        }
+        int[] r = TrueColorTables.pairFor(apply(entry, 0x7F, 0x7F), apply(entry, 0x7F, 0x80));
+        return r == null || !trueColor.exists(r[0]) ? null : r;
+    }
+
+    /**
+     * Couleur d'un pixel d'index {@code index} assombri au niveau {@code level} par l'entree
+     * {@code entry} (table d'ombrage) : table 24 bits du jeu si possible, sinon la palette.
+     */
+    public int shadeRgb(int entry, int level, int index, Palette pal) {
+        int[] t = trueTables(entry);
+        if (t != null && trueColor.exists(t[1])) {
+            return trueColor.rgb(t[1], level, index);
+        }
+        return pal.rgb(apply(entry, level, index));
+    }
+
     public boolean exists(int entry) {
         return entry >= 0 && entry < ENTRIES && file.pointer(entry) != -1;
     }
@@ -82,6 +115,10 @@ public final class AlphaTables {
      * (alpha * C).
      */
     public Blend fit(int entry, int s, Palette pal) {
+        int[] t = trueTables(entry);
+        if (t != null && linearTrue(t[0])) {
+            return fitTrue(t[0], s);
+        }
         int base = file.pointer(entry) + s * 256;
         double[] md = new double[3];
         double[] mt = new double[3];
@@ -114,6 +151,61 @@ public final class AlphaTables {
         int pre = 0;
         for (int ch = 0; ch < 3; ch++) {
             double p = Math.max(0, Math.min(255, mt[ch] - beta * md[ch]));
+            pre = pre << 8 | (int) Math.round(p);
+            double c = alpha < 1e-3 ? 0 : p / alpha;
+            rgb = rgb << 8 | (int) Math.round(Math.min(255, c));
+        }
+        return new Blend(rgb, (int) Math.round(alpha * 255), pre);
+    }
+
+    private final java.util.Map<Integer, Boolean> linear = new java.util.HashMap<>();
+
+    /**
+     * Vrai si la table 24 bits est une fonction par canal (sortie = entree pour s = 0) : les
+     * tables 6 a 17. Les autres (0 a 5, 16 a 18 vises par les signatures 5F et 777F) sont
+     * indexees par la palette et restent approchees par la table 8 bits.
+     */
+    private boolean linearTrue(int table) {
+        return linear.computeIfAbsent(table, k -> {
+            for (int v = 0; v < 256; v += 17) {
+                for (int ch = 0; ch < 3; ch++) {
+                    if (Math.abs(trueColor.channel(k, 0, v, ch) - v) > 1) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        });
+    }
+
+    /**
+     * Meme ajustement sur la table 24 bits : chaque canal y est une fonction exacte de la
+     * valeur deja a l'ecran ; pente commune (1 - alpha) et terme constant par canal.
+     */
+    private Blend fitTrue(int table, int s) {
+        double mx = 127.5;
+        double[] my = new double[3];
+        for (int ch = 0; ch < 3; ch++) {
+            for (int v = 0; v < 256; v++) {
+                my[ch] += trueColor.channel(table, s, v, ch);
+            }
+            my[ch] /= 256;
+        }
+        double cov = 0;
+        double var = 0;
+        for (int ch = 0; ch < 3; ch++) {
+            for (int v = 0; v < 256; v++) {
+                double x = v - mx;
+                cov += x * (trueColor.channel(table, s, v, ch) - my[ch]);
+                var += x * x;
+            }
+        }
+        double beta = Math.max(0, Math.min(1, cov / var));
+        double alpha = 1 - beta;
+        int rgb = 0;
+        int pre = 0;
+        for (int ch = 0; ch < 3; ch++) {
+            double p = Math.max(0, Math.min(255, my[ch] - beta * mx));
             pre = pre << 8 | (int) Math.round(p);
             double c = alpha < 1e-3 ? 0 : p / alpha;
             rgb = rgb << 8 | (int) Math.round(Math.min(255, c));

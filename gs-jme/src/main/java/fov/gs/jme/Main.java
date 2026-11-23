@@ -1435,6 +1435,10 @@ public final class Main extends SimpleApplication {
 
         @Override
         public boolean continueHeld() {
+            // essais : -Dgs.enter=true tient Entree une image sur deux (briefings passes)
+            if (Boolean.getBoolean("gs.enter")) {
+                return (frames & 1) == 0;
+            }
             return enterHeld;
         }
 

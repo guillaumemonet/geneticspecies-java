@@ -53,11 +53,29 @@ public final class Level {
                 new ObjectFrames(borrowed(dataDir, map, LevelMap.Borrowed.OBJECTS, "Objects")),
                 new SampleBank(borrowed(dataDir, map, LevelMap.Borrowed.SAMPLES, "Samples")),
                 new AlphaTables(borrowed(dataDir, map, LevelMap.Borrowed.ALPHA, "Alpha")));
+        level.alpha.setTrueColor(trueColor(dataDir));
         Path explodePath = dataDir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.EXPLODE) + ".Explode");
         if (Files.exists(explodePath)) {
             level.explode = new ObjectFrames(GsFile.read(explodePath));
         }
         return level;
+    }
+
+    private static Path trueColorDir;
+    private static TrueColorTables trueColor;
+
+    /** TrueGenetic.24Bit, lu une fois par dossier (4,7 Mo) ; null s'il manque ou s'il est illisible. */
+    private static synchronized TrueColorTables trueColor(Path dataDir) {
+        Path dir = dataDir.toAbsolutePath().normalize();
+        if (!dir.equals(trueColorDir)) {
+            trueColorDir = dir;
+            try {
+                trueColor = TrueColorTables.readIfPresent(dir);
+            } catch (IOException | GsFormatException e) {
+                trueColor = null;
+            }
+        }
+        return trueColor;
     }
 
     /** Projectiles et explosions (LevelNN.Explode emprunte) ; null s'il manque. */

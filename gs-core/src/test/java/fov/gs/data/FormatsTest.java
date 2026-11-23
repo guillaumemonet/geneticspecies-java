@@ -603,4 +603,29 @@ class FormatsTest {
         }
         assertTrue(sounds > 100);
     }
+
+    /**
+     * TrueGenetic.24Bit : 18 tables ; la table 0 a s = 0 est la palette des niveaux, et les
+     * tables de sprites associees aux tables Alpha sont lineaires par canal (modele exact).
+     */
+    @Test
+    void tables24Bits() throws IOException {
+        String data = System.getProperty("gs.data");
+        assumeTrue(data != null, "-Dgs.data non fourni");
+        Path dir = Path.of(data);
+        TrueColorTables t = TrueColorTables.readIfPresent(dir);
+        assumeTrue(t != null, "TrueGenetic.24Bit absent");
+        assertEquals(18, t.tableCount());
+        Level lv = Level.load(dir, "01");
+        for (int v = 0; v < 256; v++) {
+            assertEquals(lv.palette().rgb(v), t.rgb(0, 0, v), "couleur " + v);
+        }
+        // table de feu (entree 10 -> table 24 bits 14) : sortie = P + (1 - alpha) * entree a 1 pres
+        assertTrue(lv.alpha().hasTrueColor());
+        AlphaTables.Blend b = lv.alpha().fit(10, 0x80, lv.palette());
+        for (int v = 0; v < 256; v += 5) {
+            int model = (int) Math.round((b.premultiplied() >> 16 & 255) + (1 - b.alpha() / 255.0) * v);
+            assertTrue(Math.abs(Math.min(255, model) - t.channel(14, 0x80, v, 0)) <= 1, "v " + v);
+        }
+    }
 }

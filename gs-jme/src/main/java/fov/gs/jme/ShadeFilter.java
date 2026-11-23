@@ -77,7 +77,7 @@ final class ShadeFilter extends Filter {
                 if (alpha != null && alpha.exists(entry)) {
                     for (int d = 0; d < 256; d++) {
                         int a = palette.rgb(d) >> (16 - 8 * c) & 0xFF;
-                        int b = palette.rgb(alpha.apply(entry, l, d)) >> (16 - 8 * c) & 0xFF;
+                        int b = alpha.shadeRgb(entry, l, d, palette) >> (16 - 8 * c) & 0xFF;
                         num += a * b;
                         den += a * a;
                     }
