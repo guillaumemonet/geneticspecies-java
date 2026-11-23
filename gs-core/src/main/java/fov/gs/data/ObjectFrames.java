@@ -116,6 +116,23 @@ public final class ObjectFrames {
     public static final int DIRECTIONS = 8;
 
     /** Descripteur d'un type d'objet (0x00-0xFF) ou de porte (0xD00-0xD7F). */
+    /**
+     * Octets de la fiche de 46 octets qui precede l'image {@code number}, quelle que soit sa
+     * plage (sert aux projectiles de Explode : +0x08 image en vol, +0x18/+0x1A impact,
+     * +0x1C/+0x1E vol, +0x28 rayon d'explosion en cases, +0x29 degats de zone, +0x2C
+     * cadence, $53C12) ; null si l'entree manque.
+     */
+    public byte[] descriptor(int number) {
+        if (!exists(number)) {
+            return null;
+        }
+        int o = file.pointer(number) - OBJECT_DESCRIPTOR;
+        if (o < 0) {
+            return null;
+        }
+        return java.util.Arrays.copyOfRange(data, o, o + OBJECT_DESCRIPTOR);
+    }
+
     public ObjectType objectType(int type) {
         boolean object = type >= 0 && type <= 0xFF;
         boolean door = type >= 0xD00 && type < FRAME_LIMIT;

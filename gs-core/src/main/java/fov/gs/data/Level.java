@@ -22,6 +22,7 @@ public final class Level {
     private final ObjectFrames objects;
     private final SampleBank samples;
     private final AlphaTables alpha;
+    private ObjectFrames explode;
 
     private Level(String number, LevelMap map, WallTextures walls, FloorTextures floors, ObjectFrames objects,
             SampleBank samples, AlphaTables alpha) {
@@ -46,13 +47,40 @@ public final class Level {
                     + " (pointer le dossier GeneticSpecies des archives Aminet)");
         }
         LevelMap map = new LevelMap(GsFile.read(mapPath));
-        return new Level(number, map,
+        Level level = new Level(number, map,
                 new WallTextures(borrowed(dataDir, map, LevelMap.Borrowed.WALLS, "Walls")),
                 new FloorTextures(borrowed(dataDir, map, LevelMap.Borrowed.FLOORS, "Floors")),
                 new ObjectFrames(borrowed(dataDir, map, LevelMap.Borrowed.OBJECTS, "Objects")),
                 new SampleBank(borrowed(dataDir, map, LevelMap.Borrowed.SAMPLES, "Samples")),
                 new AlphaTables(borrowed(dataDir, map, LevelMap.Borrowed.ALPHA, "Alpha")));
+        Path explodePath = dataDir.resolve("Level" + map.borrowedLevel(LevelMap.Borrowed.EXPLODE) + ".Explode");
+        if (Files.exists(explodePath)) {
+            level.explode = new ObjectFrames(GsFile.read(explodePath));
+        }
+        return level;
     }
+
+    /** Projectiles et explosions (LevelNN.Explode emprunte) ; null s'il manque. */
+    public ObjectFrames explode() {
+        return explode;
+    }
+
+    /**
+     * Fichier d'images qui porte le numero {@code n} : les numeros 0x100 a 0x8FF sont les
+     * entrees 0 a 0x7FF de Explode, que le jeu recopie dans la table d'Objects ($5E208).
+     */
+    public ObjectFrames spritesFor(int n) {
+        return n >= EXPLODE_FIRST && n < EXPLODE_END && explode != null ? explode : objects;
+    }
+
+    /** Numero local de l'image {@code n} dans {@link #spritesFor(int)}. */
+    public int spriteIndex(int n) {
+        return n >= EXPLODE_FIRST && n < EXPLODE_END && explode != null ? n - EXPLODE_FIRST : n;
+    }
+
+    /** Premiere image de Explode dans la numerotation d'Objects ; projectile de l'arme n = 0x100 + 64 n. */
+    public static final int EXPLODE_FIRST = 0x100;
+    private static final int EXPLODE_END = 0x900;
 
     private static GsFile borrowed(Path dir, LevelMap map, LevelMap.Borrowed kind, String ext) throws IOException {
         Path p = dir.resolve("Level" + map.borrowedLevel(kind) + "." + ext);

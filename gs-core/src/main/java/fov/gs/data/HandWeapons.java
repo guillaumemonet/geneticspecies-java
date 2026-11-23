@@ -54,9 +54,12 @@ public final class HandWeapons {
     public record Weapon(int item, int damage, int delay, int ammo, int magazine, int reload, int speed,
             int lifetime, int energyDamage, boolean consumable, boolean unlimited) {
 
-        /** Portee en cases : vitesse x duree / 2 en unites de 64 par case ($57D88). */
+        /**
+         * Portee en cases du projectile : min(vitesse, 128) / 256 case par tick pendant sa
+         * duree (+0x12 ticks), le jeu bornant la vitesse a 128 ($53C98).
+         */
         public float range() {
-            return speed * lifetime / 2f / LevelMap.CELL_UNITS;
+            return Math.min(speed, 128) / 256f * lifetime;
         }
 
         /** Delai entre deux tirs en secondes. */
