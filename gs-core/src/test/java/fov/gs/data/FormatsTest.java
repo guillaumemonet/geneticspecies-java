@@ -519,6 +519,15 @@ class FormatsTest {
             }
         }
 
+        // briefings d'etape : pages 320 x 256 par langue (anglais = 3, francais = 5)
+        PictureViewer viewer = PictureViewer.forStage(dir, '1');
+        assertTrue(viewer != null, "Viewer1.Pictures");
+        java.util.List<PictureViewer.Page> pagesEn = viewer.pages(PictureViewer.languageIndex("English"));
+        assertTrue(pagesEn.size() >= 3, pagesEn.size() + " pages");
+        assertEquals(320, pagesEn.get(0).image().width());
+        assertEquals(pagesEn.size(), viewer.pages(PictureViewer.languageIndex("French")).size());
+        assertTrue(PictureViewer.forStage(dir, '0') == null, "pas de briefing pour l'etape 0");
+
         // sequence de fin : 6 pages (la derniere « GAME OVER »), generique sur fond gris
         Path fe = Outro.locate(dir);
         assertTrue(fe != null, "LevelFE.Objects");

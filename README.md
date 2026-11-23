@@ -50,6 +50,7 @@ d'ascenseur, choisir la destination (Entrée pour partir).
 Entrée : continuer après un message de mission. 1 à 4 : arme du corps ou objet ramassé.
 B ou clic droit : lancer la sonde de transfert (la diriger à la souris ; B la rappelle).
 F5 : sauvegarder, F9 : reprendre la partie sauvegardée.
+Langue des messages et briefings : `-Dgs.langue=French` (anglais par défaut).
 F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
 Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
@@ -95,7 +96,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
 | `StageNN.langue` | réseau des ascenseurs (la destination `0xFE` termine la partie) ; **scripts des niveaux** (entrée 0x582 pour l'étape, 0x582 + unité du niveau) : blocs de conditions et d'actions exécutés à chaque image — portes verrouillées, cartes d'accès, corps requis, interrupteurs, minuteries, variables, ordres aux ennemis ; messages traduits (entrée 0x593 + n) | ascenseurs ; interpréteur de scripts (portes, cartes, corps, murs, messages, minuteries, variables, ordres aux ennemis, ambiances sonores) ; patrouilles et sauvegarde à faire |
 | `LevelNN.Explode` | projectiles et explosions : le jeu recopie sa table à la place des entrées 0x100-0x8FF d'`Objects` ; l'arme n tire l'image 0x100 + 64 n, dont la fiche donne vol, impact, rayon et dégâts de zone | projectiles et impacts dans le moteur |
-| `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
+| `Viewer1-3.Pictures` | briefings montrés en arrivant dans une étape : groupes de 17 entrées (16 langues, dans l'ordre du jeu, puis la palette), pages 320 × 256 en 8 plans non entrelacés | affichés dans le moteur, dans la langue choisie |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
 | `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) ; police et icônes de l'interface (entrées 6 et 7, lignes de droite à gauche) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
@@ -176,6 +177,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Sauvegarde : points de contrôle des scripts (action 23), F5 / F9 ; fichier dans le dossier de l'utilisateur (`~/.genetic-species-java/partie.properties`)
 - [x] Sons des projectiles (tables 0x800-0x805 de `Explode`)
 - [x] Interface à la police d'origine (Winsiz, entrées 6 et 7) : santé, munitions, icônes des objets portés
+- [x] Briefings d'étape (`Viewer`) et langue des textes : `-Dgs.langue=French` (ou German, Italian…, noms des fichiers `StageNN`)
 - [x] Sonde de transfert (B ou clic droit) : vol piloté, dégâts de résistance et d'énergie (en-tête +0x42/+0x44) ; une créature dont l'énergie (+0x5A) passe sous zéro est étourdie, et la sonde suivante prend son corps (arme, résistance, objets permis) en laissant l'ancien sur place
 
 ## Crédits
