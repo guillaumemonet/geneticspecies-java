@@ -58,8 +58,16 @@ final class PlayerMovement implements ActionListener {
         if (walk <= 0) {
             return;
         }
-        walkSpeed = WALK_SPEED * walk / REFERENCE_WALK;
-        runSpeed = WALK_SPEED * Math.max(walk, run) / REFERENCE_WALK;
+        walkSpeed = speedOf(walk);
+        runSpeed = speedOf(Math.max(walk, run));
+    }
+
+    /**
+     * Vitesse en cases par seconde d'une valeur de fiche : vitesse / 2 unites (64 par case)
+     * par tick de 1/50 s, comme les ennemis ($583B8) ; soldat 14 : 5,5 cases/s, course 21 : 8,2.
+     */
+    static float speedOf(int field) {
+        return field / 2f * 50f / 64f;
     }
 
     PlayerMovement(Camera cam, LevelScene scene) {
