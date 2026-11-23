@@ -642,6 +642,9 @@ public final class Main extends SimpleApplication {
     }
 
     private void setMessage(String text, int table) {
+        if (text.equals(messageText.getText()) && (messageView == null || text.equals(messageView.getText()))) {
+            return;                                    // redemande a chaque image par les scripts
+        }
         messageText.setText(text);
         if (messageView != null) {
             messageView.setText(text, table);

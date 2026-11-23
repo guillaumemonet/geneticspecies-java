@@ -809,6 +809,10 @@ final class LevelScene {
         int pose = -1;
         int walkStep;
 
+        /** Position au tick precedent : l'affichage interpole entre deux ticks (50 Hz). */
+        float prevX;
+        float prevZ;
+
         /** Etourdi (etat 2) : son corps peut etre pris par la sonde. */
         boolean stunned() {
             return state == 2;
@@ -2398,6 +2402,8 @@ final class LevelScene {
             aiClock -= 1f / TICKS_PER_SECOND;
             for (EnemyActor e : alive) {
                 if (e.alive()) {
+                    e.prevX = e.center.x;
+                    e.prevZ = e.center.z;
                     brain.tick(e);
                     if (e.moving) {
                         e.walkT += 1f / TICKS_PER_SECOND;
@@ -2405,8 +2411,15 @@ final class LevelScene {
                 }
             }
         }
+        // affichage entre deux ticks : sans interpolation, les ennemis avancent par a-coups
+        // (50 ticks par seconde pour 60 images)
+        float k = aiClock * TICKS_PER_SECOND;
         for (EnemyActor e : alive) {
-            e.pivot.setLocalTranslation(e.center.x, 0, e.center.z);
+            if (e.prevX == 0 && e.prevZ == 0) {
+                e.prevX = e.center.x;
+                e.prevZ = e.center.z;
+            }
+            e.pivot.setLocalTranslation(e.prevX + (e.center.x - e.prevX) * k, 0, e.prevZ + (e.center.z - e.prevZ) * k);
             e.facing = EnemyBrain.direction(e.heading);
         }
     }
@@ -2495,7 +2508,6 @@ final class LevelScene {
         updateProjectiles(tpf);
         updateBlasts(tpf);
         int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
-        refreshFlow(key, tpf);
         checkPickups();
         // manuel : « doors are not a problem to enemies » - un ennemi en chasse ouvre les
         // portes qu'il touche
