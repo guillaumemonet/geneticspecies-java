@@ -74,9 +74,14 @@ public final class Main extends SimpleApplication {
     private BitmapText hud;
     private BitmapText liftText;
     private BitmapText healthText;
-    /** Sante du joueur (provisoire : la fiche du corps controle n'est pas lue). */
-    private static final int PLAYER_HEALTH = 100;
-    private int health = PLAYER_HEALTH;
+    /** Resistance du joueur : force du corps incarne x multiplicateur du niveau (+0x40). */
+    private int maxHealth = 100;
+    private int health = 100;
+    private fov.gs.data.HandWeapons hands;
+    /** Munitions de chaque arme (le jeu les tient dans ses fiches d'armes, +0x04). */
+    private final java.util.Map<Integer, Integer> ammo = new java.util.HashMap<>();
+    private float nextFireT;
+    private float clock;
     private int energy;
     private static final int INVENTORY_SLOTS = 3;
     private final List<Integer> inventory = new ArrayList<>();
@@ -184,7 +189,7 @@ public final class Main extends SimpleApplication {
         healthText.setLocalTranslation(8, 30, 0);
         guiNode.attachChild(healthText);
         try {
-            fov.gs.data.HandWeapons hands = fov.gs.data.HandWeapons.read(data);
+            hands = fov.gs.data.HandWeapons.read(data);
             if (hands != null) {
                 weaponView = new HandWeaponView(hands, assetManager, cam.getWidth(), cam.getHeight());
                 guiNode.attachChild(weaponView.node());
@@ -335,7 +340,17 @@ public final class Main extends SimpleApplication {
         if (movement != null) {
             movement.setScene(scene);
         }
-        health = PLAYER_HEALTH;
+        int strength = 100;
+        try {
+            strength = lvl.objects().enemyType(lvl.map().playerBody()).strength();
+        } catch (RuntimeException e) {
+            System.err.println("Corps du joueur illisible : " + e.getMessage());
+        }
+        maxHealth = Math.max(1, strength * Math.max(1, lvl.map().playerToughness()));
+        health = maxHealth;
+        if (scene != null && hands != null) {
+            scene.applyWeapons(hands);
+        }
         respawnT = -1;
         scene.setPlayerHit(this::playerHit);
         scene.setPickupHandler(this::take);
@@ -432,10 +447,12 @@ public final class Main extends SimpleApplication {
         String hand = selected == 0 ? "arme du corps (objet " + bodyWeapon + ")"
                 : selected <= inventory.size() ? String.format(Locale.ROOT, "objet %02X", inventory.get(selected - 1))
                 : "rien";
-        healthText.setText("Sante : " + health + "   Energie : " + energy + "   En main [" + (selected + 1) + "] : "
-                + hand + "   Inventaire (" + inventory.size() + "/" + INVENTORY_SLOTS + ") : "
-                + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
-        healthText.setColor(health > 30 ? ColorRGBA.Green : ColorRGBA.Orange);
+        fov.gs.data.HandWeapons.Weapon w = heldWeapon();
+        String rounds = w == null ? "" : w.unlimited() ? " (illimite)" : " (" + ammoOf(w) + " coups)";
+        healthText.setText("Sante : " + health + "/" + maxHealth + "   Energie : " + energy + "   En main ["
+                + (selected + 1) + "] : " + hand + rounds + "   Inventaire (" + inventory.size() + "/"
+                + INVENTORY_SLOTS + ") : " + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
+        healthText.setColor(health > maxHealth * 3 / 10 ? ColorRGBA.Green : ColorRGBA.Orange);
     }
 
     /**
@@ -446,10 +463,10 @@ public final class Main extends SimpleApplication {
     private boolean take(fov.gs.data.ObjectFrames.ObjectType t) {
         switch (t.itemClass()) {
             case fov.gs.data.ObjectFrames.ObjectType.HEALTH -> {
-                if (health >= PLAYER_HEALTH) {
+                if (health >= maxHealth) {
                     return false;
                 }
-                health = Math.min(PLAYER_HEALTH, health + t.strength());
+                health = Math.min(maxHealth, health + t.strength());
             }
             case fov.gs.data.ObjectFrames.ObjectType.ENERGY -> energy += t.strength();
             default -> {
@@ -461,10 +478,22 @@ public final class Main extends SimpleApplication {
                     }
                     return false;
                 }
+                fov.gs.data.HandWeapons.Weapon w = hands == null ? null : hands.weapon(item);
+                boolean owned = item == bodyWeapon || inventory.contains(t.number());
+                if (owned && w != null) {
+                    // arme deja en main ou en inventaire : ses munitions (+0x16 de l'objet)
+                    // s'ajoutent a sa fiche ($53A64)
+                    ammo.put(item, ammoOf(w) + t.strength());
+                    itemEvent = item + 1;
+                    break;
+                }
                 if (inventory.size() >= INVENTORY_SLOTS) {
                     return false;
                 }
                 inventory.add(t.number());
+                if (w != null && !ammo.containsKey(item)) {
+                    ammo.put(item, t.strength() > 0 ? t.strength() : w.ammo());
+                }
                 if (item >= 0 && item < 32) {
                     itemEvent = item + 1;
                 }
@@ -476,15 +505,56 @@ public final class Main extends SimpleApplication {
         return true;
     }
 
-    /** Tir droit devant (les degats et le son de l'arme du joueur restent a decoder). */
+    /** Arme de l'emplacement choisi, null si ce n'est pas une arme. */
+    private fov.gs.data.HandWeapons.Weapon heldWeapon() {
+        if (hands == null) {
+            return null;
+        }
+        int item = selected == 0 ? bodyWeapon
+                : selected <= inventory.size() ? inventory.get(selected - 1) - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT
+                : -1;
+        return hands.weapon(item);
+    }
+
+    private int ammoOf(fov.gs.data.HandWeapons.Weapon w) {
+        return ammo.computeIfAbsent(w.item(), k -> w.ammo());
+    }
+
+    /**
+     * Tir droit devant avec l'arme en main : cadence (+0x02 de la fiche), munitions
+     * (+0x04, illimitees si +0x2A), degats (+0x00) et portee du projectile. Le projectile
+     * est remplace par un tir instantane.
+     */
     private void fire() {
         if (respawnT >= 0 || outro != null || weaponView != null && !weaponView.armed()) {
             return;
         }
+        fov.gs.data.HandWeapons.Weapon w = heldWeapon();
+        if (w != null) {
+            if (clock < nextFireT) {
+                return;
+            }
+            if (!w.unlimited()) {
+                int left = ammoOf(w);
+                if (left <= 0) {
+                    System.out.println("Plus de munitions");
+                    return;
+                }
+                ammo.put(w.item(), left - 1);
+                if (left - 1 == 0 && w.consumable() && selected > 0) {
+                    inventory.remove(selected - 1);        // objet consomme ($53D18)
+                    selected = 0;
+                    equip();
+                }
+            }
+            nextFireT = clock + w.delaySeconds();
+        }
         if (weaponView != null) {
             weaponView.fire();
         }
-        LevelScene.Shot s = scene.shoot(cam.getLocation(), cam.getDirection());
+        LevelScene.Shot s = w == null ? scene.shoot(cam.getLocation(), cam.getDirection())
+                : scene.shoot(cam.getLocation(), cam.getDirection(), w.damage(), Math.max(1.5f, w.range()));
+        updateHealth();
         System.out.printf(Locale.ROOT, "Tir : %s a %.1f cases%s%n", s.what(), s.distance(),
                 s.killed() ? ", detruit" : "");
     }
@@ -569,6 +639,7 @@ public final class Main extends SimpleApplication {
             hideTextForShot();
         }
         inventory.clear();
+        ammo.clear();
         energy = 0;
         bodyWeapon = -1;
         java.util.Arrays.fill(scriptVars, 0);
@@ -926,6 +997,7 @@ public final class Main extends SimpleApplication {
             weaponView.update(tpf);
         }
         runScripts(tpf);
+        clock += tpf;
         if (reportT > 0) {
             reportT -= Math.min(tpf, 1f / 30f);
             if (reportT <= 0) {

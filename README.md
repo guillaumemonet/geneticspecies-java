@@ -94,7 +94,7 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Explode` | projectiles et explosions (entrées 0x100-0x8FF des sprites), avec leurs sons | images repérées |
 | `Viewer1-3.Pictures` | pages de briefing traduites, 320 × 256, 8 plans non entrelacés, palette en tête | repéré |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
-| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11) | armes en main affichées ; fiches d'armes et tables à décoder |
+| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
 | `Gs-Intro.Dat`, `GS-Anim*.SPL` | introduction et animations | à faire |
 
 L'arme vue en main n'est pas une image mais du code : chaque image est un sous-programme
@@ -167,7 +167,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Scripts : ordres aux ennemis (inactif, passif, garde qui tient sa position et tire à vue, attaque immédiate)
 - [x] Scripts : sources sonores d'ambiance (action 21 : objets dynamiques 0xD80+ dont la table de sons 0xDA0 donne le son en boucle)
 - [x] Errance des ennemis par le graphe de la carte (nœuds, zones, matrice des prochains sauts), comme l'état 0 du jeu
-- [ ] Scripts : sauvegarde, sons ponctuels, état des niveaux revisités ; caractéristiques des armes ; interface
+- [x] Caractéristiques des armes (fiches de Winsiz) : dégâts, cadence, munitions, portée ; résistance du joueur = force du corps × multiplicateur du niveau ; ennemis armés de leur propre arme
+- [ ] Projectiles visibles et explosions à zone d'effet ; sauvegarde, sons ponctuels, état des niveaux revisités ; interface
 
 ## Crédits
 

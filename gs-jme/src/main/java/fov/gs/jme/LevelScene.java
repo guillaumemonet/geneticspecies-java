@@ -496,7 +496,7 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- combat
 
-    /** Degats d'un tir du joueur (provisoire : les armes ne sont pas encore decodees). */
+    /** Degats par defaut quand l'arme n'a pas de fiche lisible. */
     static final int SHOT_DAMAGE = 34;
     /*
      * Comportement des ennemis, d'apres le manuel (patrouille, alerte au bruit, attaque a
@@ -545,6 +545,9 @@ final class LevelScene {
         float walkT;
         float shootT;
         float cooldown = ATTACK_DELAY * (float) Math.random();
+        /** Arme de l'ennemi (fiche +0x4E) : cadence et portee. */
+        float attackDelay = ATTACK_DELAY;
+        float attackRange = ATTACK_RANGE;
         /** Bit 0 de +0x24 dans le jeu : peut se deplacer. */
         boolean canMove = true;
         /** Bit 1 de +0x24 : voit le joueur et l'attaque. */
@@ -598,6 +601,30 @@ final class LevelScene {
                 e.poseRow = order == 1 ? 5 : 6;
             }
             default -> {
+            }
+        }
+    }
+
+    /**
+     * Arme de chaque ennemi d'apres sa fiche (+0x4E) : degats (+0x00 de la fiche d'arme),
+     * cadence (+0x02) et portee (vitesse x duree du projectile), comme le tir du jeu ($58838).
+     */
+    void applyWeapons(fov.gs.data.HandWeapons hands) {
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e) {
+                int item;
+                try {
+                    item = level.objects().enemyType(e.number).word(0x4E);
+                } catch (RuntimeException ex) {
+                    continue;
+                }
+                fov.gs.data.HandWeapons.Weapon w = hands.weapon(item);
+                if (w == null) {
+                    continue;
+                }
+                e.damage = w.damage();
+                e.attackDelay = Math.max(0.3f, w.delaySeconds());
+                e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
             }
         }
     }
@@ -963,6 +990,11 @@ final class LevelScene {
      * d'evenements de la cible (Objects, entrees 0xDA2 et 0xDA5).
      */
     Shot shoot(Vector3f origin, Vector3f dir) {
+        return shoot(origin, dir, SHOT_DAMAGE, 64f);
+    }
+
+    /** Tir du joueur : la premiere cible sur la ligne, a moins de {@code range} cases. */
+    Shot shoot(Vector3f origin, Vector3f dir, int damage, float range) {
         noise(origin);
         Vector3f d = new Vector3f(dir.x, 0, dir.z);
         if (d.lengthSquared() < 1e-6f) {
@@ -970,7 +1002,7 @@ final class LevelScene {
         }
         d.normalizeLocal();
         float wall = 0;
-        while (wall < 64f) {
+        while (wall < Math.min(64f, range)) {
             float x = origin.x + d.x * wall;
             float z = origin.z + d.z * wall;
             int cx = (int) Math.floor(x);
@@ -1003,7 +1035,7 @@ final class LevelScene {
             return new Shot("mur", wall, false);
         }
         ObjectFrames of = level.objects();
-        best.hp -= SHOT_DAMAGE;
+        best.hp -= damage;
         boolean killed = best.hp <= 0;
         if (sounds != null) {
             sounds.play(of.sound(ObjectFrames.SoundEvent.IMPACT, best.number), best.center);
@@ -1282,11 +1314,11 @@ final class LevelScene {
                 return;
             }
             a.facing = dir;
-            if (sees && dist <= ATTACK_RANGE) {
+            if (sees && dist <= a.attackRange) {
                 // attaque : immobile, face au joueur, tir a cadence fixe
                 a.cooldown -= tpf;
                 if (a.cooldown <= 0) {
-                    a.cooldown = ATTACK_DELAY;
+                    a.cooldown = a.attackDelay;
                     a.shootT = 0.3f;
                     if (sounds != null) {
                         sounds.play(level.objects().sound(ObjectFrames.SoundEvent.ACTION, a.number), a.center);

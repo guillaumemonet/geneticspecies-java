@@ -470,6 +470,13 @@ class FormatsTest {
             }
         }
         assertTrue(drawn >= 50, drawn + " images d'armes");
+        // fiches d'armes : le pistolet du soldat (objet 9) fait 40 de degats, 64 munitions
+        HandWeapons.Weapon pistol = hands.weapon(9);
+        assertEquals(40, pistol.damage());
+        assertEquals(64, pistol.ammo());
+        assertEquals(18, pistol.delay());
+        assertTrue(pistol.range() > 20, "portee " + pistol.range());
+        assertTrue(hands.weapon(11).range() < 3, "la hache frappe au contact");
         // corps de depart du niveau 01 : le soldat 0x980, arme 9 (pistolet)
         LevelMap m01 = new LevelMap(GsFile.read(dir.resolve("Level01.Map")));
         assertEquals(0x980, m01.playerBody());
