@@ -10,6 +10,7 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.system.AppSettings;
 import com.jme3.util.BufferUtils;
@@ -1041,6 +1042,9 @@ public final class Main extends SimpleApplication {
             String c = System.getProperty("gs.code");                // essais : code tape dans « level code »
             applyCode(gameMenus.codes().indexOf(c), c);
         }
+                if (Boolean.getBoolean("gs.laser")) {
+            prefs.set("laser sight:", "laser sight on");            // essais : viseur laser (non enregistre)
+        }
                 if (Boolean.getBoolean("gs.map") && mapOverlay != null) {
             mapOverlay.toggle();                                     // essais : plan ouvert
         }
@@ -1148,7 +1152,7 @@ public final class Main extends SimpleApplication {
         // le corps garde ses blessures d'un niveau a l'autre ; la resistance n'est recalculee
         // qu'en changeant de corps ($5E9F0) : on garde les degats subis, a l'echelle du niveau
         int damage = fullHealth ? 0 : Math.max(0, maxHealth - health);
-        maxHealth = Math.max(1, strength * Math.max(1, lvl.map().playerToughness()));
+        maxHealth = Math.max(1, strength * Math.max(1, lvl.map().playerToughness()) * difficultyFactor());
         health = Math.max(1, maxHealth - damage);
         fullHealth = false;
         if (scene != null && hands != null) {
@@ -1333,6 +1337,53 @@ public final class Main extends SimpleApplication {
         } catch (RuntimeException e) {
             // corps absent de ce niveau : vitesses inchangees
         }
+    }
+
+    /**
+     * Viseur laser ($4FE40) : reglage « laser sight » et arme dont la fiche a +0x2C ; un point
+     * au centre de l'ecran, sur ce que vise le joueur, a la hauteur 0x80 + (+0x2E) sur 256 ;
+     * le pixel passe par la ligne 0x5F de la table 15 de LevelNN.Alpha.
+     */
+    private Geometry laserDot;
+
+    private void updateLaser() {
+        fov.gs.data.HandWeapons.Weapon w = heldWeapon();
+        boolean on = "laser sight on".equals(prefs.get("laser sight:")) && w != null && hands != null
+                && hands.weaponWord(w.item(), 0x2C) != 0 && !probing && (menu == null || !menu.isOpen());
+        if (!on) {
+            if (laserDot != null) {
+                laserDot.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            }
+            return;
+        }
+        float scale = cam.getHeight() / 250f;
+        if (laserDot == null) {
+            laserDot = new Geometry("viseur", new com.jme3.scene.shape.Quad(scale, scale));
+            com.jme3.material.Material m = new com.jme3.material.Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+            m.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.PremultAlpha);
+            laserDot.setMaterial(m);
+            laserDot.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Gui);
+            guiNode.attachChild(laserDot);
+        }
+        ColorRGBA c = new ColorRGBA(0.37f, 0f, 0f, 0.37f);
+        if (level.alpha().exists(15)) {
+            fov.gs.data.AlphaTables.Blend b = level.alpha().fit(15, 0x5F, level.palette());
+            int p = b.premultiplied();
+            c = new ColorRGBA((p >> 16 & 255) / 255f, (p >> 8 & 255) / 255f, (p & 255) / 255f, b.alpha() / 255f);
+        }
+        laserDot.getMaterial().setColor("Color", c);
+        float dist = scene.aimDistance(cam.getLocation(), cam.getDirection());
+        Vector3f flat = new Vector3f(cam.getDirection().x, 0, cam.getDirection().z).normalizeLocal();
+        Vector3f hit = cam.getLocation().add(flat.mult(Math.max(0.3f, dist - 0.02f)));
+        hit.y = LevelScene.WALL_HEIGHT * (0x80 + (short) hands.weaponWord(w.item(), 0x2E)) / 256f;
+        Vector3f sc = cam.getScreenCoordinates(hit);
+        laserDot.setLocalTranslation(cam.getWidth() / 2f - scale / 2, sc.y - scale / 2, 3);
+        laserDot.setCullHint(sc.z < 1 ? com.jme3.scene.Spatial.CullHint.Inherit : com.jme3.scene.Spatial.CullHint.Always);
+    }
+
+    /** Reglage « difficulty » ($52EB6) : en « easy », la resistance du corps est doublee ($5EA2E, $50D4A). */
+    private int difficultyFactor() {
+        return "easy".equals(prefs.get("difficulty:")) ? 2 : 1;
     }
 
     /** Son commun de l'en-tete, joue sans position (a l'oreille du joueur). */
@@ -1911,7 +1962,7 @@ public final class Main extends SimpleApplication {
         applyBodySpeeds();
         bodyWeapon = et.word(0x4E);
         bodyItems = (long) et.word(0x32) << 16 | et.word(0x34);
-        maxHealth = Math.max(1, et.strength() * toughness);
+        maxHealth = Math.max(1, et.strength() * toughness * difficultyFactor());
         health = Math.max(0x30, maxHealth - carried);
         cam.setLocation(newPos);
         // le jeu retourne la vue ($50D64) : on regarde vers l'ancien corps
@@ -2549,6 +2600,7 @@ public final class Main extends SimpleApplication {
             }
         }
         updateHelp(tpf);
+        updateLaser();
         if (!movement.isFlying()) {
             Vector3f c = cam.getLocation();
             float y = probing ? eyeOf(0x80) : eyeY;
