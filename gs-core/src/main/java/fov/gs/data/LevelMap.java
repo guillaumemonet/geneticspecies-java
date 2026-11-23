@@ -410,6 +410,28 @@ public final class LevelMap {
         return Bytes.u8(data, pointer(HEADER) + 0x6E);
     }
 
+    /** Sons communs de l'en-tete, copies en $5651E-$5652B et joues sans position ($52428). */
+    public enum CommonSound {
+        /** +0x6F : depart de l'ascenseur ($5BCC0). */
+        LIFT(0x6F),
+        /** +0x74 : lancement de la sonde ($50BA6). */
+        PROBE_LAUNCH(0x74),
+        /** +0x75 : prise d'un corps ($50C7C). */
+        TAKEOVER(0x75),
+        /** +0x76 : retour de la sonde sans prise ($50CA8). */
+        PROBE_RETURN(0x76);
+
+        final int offset;
+
+        CommonSound(int offset) {
+            this.offset = offset;
+        }
+    }
+
+    public int commonSound(CommonSound s) {
+        return Bytes.u8(data, pointer(HEADER) + s.offset);
+    }
+
     public Start playerStart() {
         return arrivals().get(0);
     }

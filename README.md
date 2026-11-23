@@ -45,14 +45,18 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD, flèches haut/bas pour avancer et reculer, gauche/droite pour tourner, souris pour regarder, clic gauche ou Ctrl pour tirer. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
-d'ascenseur, choisir la destination (Entrée pour partir).
-Entrée : continuer après un message de mission. 1 à 4 : arme du corps ou objet ramassé.
-B ou clic droit : lancer la sonde de transfert (la diriger à la souris ; B la rappelle).
-F5 : sauvegarder, F9 : reprendre la partie sauvegardée.
+Touches du manuel d'origine : flèches haut/bas pour avancer et reculer, gauche/droite pour tourner,
+Maj droite pour courir, Alt droite pour tirer, Espace pour ouvrir une porte, actionner un interrupteur
+ou choisir un étage dans un ascenseur (haut/bas, Entrée pour partir), F1 à F3 pour l'arme du corps
+et les deux objets portés (au-dessus d'un objet, inventaire plein : F2/F3 l'échangent), Help (ici H
+ou Inser, tenue ; avec Maj : la créature incarnée) pour la fiche de l'objet en main, Suppr pour la
+sonde de transfert, antislash pour regarder derrière soi, F10 pour la pause.
+En plus : ZQSD/WASD, souris pour regarder, clic gauche ou Ctrl pour tirer, clic droit ou B pour la
+sonde, 1 à 3 comme F1 à F3, E comme Espace. Entrée : continuer après un message de mission.
+F5 : sauvegarder, F9 : reprendre (la mort ramène au dernier point de contrôle ou BioShifter).
 Langue des messages et briefings : `-Dgs.langue=French` (anglais par défaut).
 F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
-Échap pour quitter.
+Échap pour quitter (dans le jeu, Échap éjecte du corps hôte : pas encore reproduit).
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
 ## Modules

@@ -19,8 +19,14 @@ import com.jme3.renderer.Camera;
  */
 final class PlayerMovement implements ActionListener {
 
-    /** Vitesse de marche en cellules par seconde (non trouvee dans le jeu). */
+    /**
+     * Vitesse de marche en cellules par seconde du corps de depart du niveau 01 (soldat,
+     * +0x3A = 14) : etalonnage du moteur. Le jeu lit la vitesse dans la fiche du corps
+     * incarne ($53596 : +0x3A en marchant, +0x3C en courant) puis la lisse par des tables
+     * d'acceleration ; ici chaque corps garde le rapport de ses valeurs a celles du soldat.
+     */
     static final float WALK_SPEED = 6f;
+    static final int REFERENCE_WALK = 14;
     static final float FLY_SPEED = 10f;
 
     private static final String FORWARD = "Avancer";
@@ -28,6 +34,7 @@ final class PlayerMovement implements ActionListener {
     private static final String LEFT = "Gauche";
     private static final String RIGHT = "Droite";
     private static final String FLY = "VolLibre";
+    private static final String RUN = "Courir";
 
     private final Camera cam;
     private LevelScene scene;
@@ -36,6 +43,18 @@ final class PlayerMovement implements ActionListener {
     private boolean left;
     private boolean right;
     private boolean flying;
+    private boolean running;
+    private float walkSpeed = WALK_SPEED;
+    private float runSpeed = WALK_SPEED * 1.5f;
+
+    /** Vitesses du corps incarne : WORD +0x3A (marche) et +0x3C (course) de sa fiche. */
+    void setBodySpeeds(int walk, int run) {
+        if (walk <= 0) {
+            return;
+        }
+        walkSpeed = WALK_SPEED * walk / REFERENCE_WALK;
+        runSpeed = WALK_SPEED * Math.max(walk, run) / REFERENCE_WALK;
+    }
 
     PlayerMovement(Camera cam, LevelScene scene) {
         this.cam = cam;
@@ -66,7 +85,9 @@ final class PlayerMovement implements ActionListener {
         input.addMapping(LEFT, new KeyTrigger(KeyInput.KEY_Q), new KeyTrigger(KeyInput.KEY_A));
         input.addMapping(RIGHT, new KeyTrigger(KeyInput.KEY_D));
         input.addMapping(FLY, new KeyTrigger(KeyInput.KEY_F));
-        input.addListener(this, FORWARD, BACK, LEFT, RIGHT, FLY);
+        // courir : Maj droite, comme le jeu (manuel)
+        input.addMapping(RUN, new KeyTrigger(KeyInput.KEY_RSHIFT));
+        input.addListener(this, FORWARD, BACK, LEFT, RIGHT, FLY, RUN);
     }
 
     /** Retire une touche d'une action de la camera libre, sans toucher a ses ecouteurs. */
@@ -83,6 +104,7 @@ final class PlayerMovement implements ActionListener {
             case BACK -> back = pressed;
             case LEFT -> left = pressed;
             case RIGHT -> right = pressed;
+            case RUN -> running = pressed;
             case FLY -> {
                 if (pressed) {
                     flying = !flying;
@@ -124,7 +146,7 @@ final class PlayerMovement implements ActionListener {
         if (move.lengthSquared() < 1e-6f) {
             return;
         }
-        move.normalizeLocal().multLocal(WALK_SPEED * tpf);
+        move.normalizeLocal().multLocal((running ? runSpeed : walkSpeed) * tpf);
         Vector3f p = cam.getLocation().clone();
         // par petits pas (une image longue ne doit pas faire sauter une paroi), un axe apres
         // l'autre : on glisse le long d'un mur au lieu de s'y arreter net

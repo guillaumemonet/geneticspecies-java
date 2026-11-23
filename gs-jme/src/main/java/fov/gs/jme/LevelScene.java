@@ -897,6 +897,8 @@ final class LevelScene {
         ObjectFrames.ObjectType type;
         Vector3f center;
         boolean taken;
+        /** Pose par le joueur : on ne le reprend pas tant qu'il n'a pas quitte la case. */
+        boolean dropped;
         int startCell;
     }
 
@@ -914,6 +916,49 @@ final class LevelScene {
         this.pickupHandler = h;
     }
 
+    /** Objet d'inventaire encore au sol sous le joueur ($56898), null sinon. */
+    Pickup itemUnder(Vector3f where) {
+        for (Pickup pk : pickups) {
+            if (!pk.taken && pk.type.itemClass() == ObjectFrames.ObjectType.ITEM
+                    && pk.center.distanceSquared(new Vector3f(where.x, 0, where.z)) <= PICKUP_RADIUS * PICKUP_RADIUS) {
+                return pk;
+            }
+        }
+        return null;
+    }
+
+    /** Prend l'objet sans passer par le gestionnaire (echange F2 / F3). */
+    void takeItem(Pickup pk) {
+        pk.taken = true;
+        if (sounds != null) {
+            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.PICKUP, pk.type.number()), pk.center);
+        }
+        pk.geometry.removeControl(SpriteAnim.class);
+        pk.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+    }
+
+    /**
+     * Pose au sol l'objet d'inventaire {@code type} (echange : l'ancien objet prend la place
+     * du nouveau). Il ne sera pas la si l'on revient dans le niveau.
+     */
+    void dropItem(int type, Vector3f where) {
+        if (sceneNode == null || !level.objects().exists(type)) {
+            return;
+        }
+        Geometry g = billboard(sceneNode, type, where.x, where.z);
+        if (g == null) {
+            return;
+        }
+        Pickup pk = new Pickup();
+        pk.geometry = g;
+        pk.type = level.objects().objectType(type);
+        pk.center = new Vector3f(where.x, 0, where.z);
+        pk.startCell = -1;
+        pk.taken = false;
+        pk.dropped = true;
+        pickups.add(pk);
+    }
+
     /**
      * Ramassage : un objet a moins de {@link #PICKUP_RADIUS} du joueur est pris si le
      * gestionnaire l'accepte. Son : table 1 pour les objets d'inventaire (251 pour la
@@ -924,17 +969,21 @@ final class LevelScene {
         if (pickupHandler == null) {
             return;
         }
-        for (Pickup pk : pickups) {
-            if (pk.taken || pk.center.distanceSquared(player) > PICKUP_RADIUS * PICKUP_RADIUS
-                    || !pickupHandler.take(pk.type)) {
+        for (Pickup pk : new ArrayList<>(pickups)) {
+            boolean near = pk.center.distanceSquared(player) <= PICKUP_RADIUS * PICKUP_RADIUS;
+            if (pk.dropped) {
+                pk.dropped = near;                         // repris seulement apres etre sorti
+                continue;
+            }
+            if (pk.taken || !near || !pickupHandler.take(pk.type)) {
                 continue;
             }
             pk.taken = true;
             ObjectFrames.ObjectType ot = pk.type;
             boolean item = ot.itemClass() == ObjectFrames.ObjectType.ITEM;
             if (sounds != null) {
-                sounds.play(level.objects().sound(item ? ObjectFrames.SoundEvent.PICKUP
-                        : ObjectFrames.SoundEvent.DESTROY, ot.number()), pk.center);
+                // tout ramassage joue l'evenement d0=2 de l'objet ($53AA8 : gemmes et soins aussi)
+                sounds.play(level.objects().sound(ObjectFrames.SoundEvent.PICKUP, ot.number()), pk.center);
             }
             pk.geometry.removeControl(SpriteAnim.class);
             if (!item && ot.destroyFirst() > 0 && ot.destroyLast() >= ot.destroyFirst()) {

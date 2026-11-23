@@ -82,7 +82,13 @@ public final class Main extends SimpleApplication {
     private final java.util.Map<Integer, Integer> magazineShots = new java.util.HashMap<>();
     private float clock;
     private int energy;
-    private static final int INVENTORY_SLOTS = 3;
+    /**
+     * Places d'objets : trois emplacements F1 a F3 ($568A2-$568A6), F1 etant l'arme du corps
+     * (manuel : « hold up to 3 items », « default weapon always resides in the F1 position »).
+     */
+    private static final int INVENTORY_SLOTS = 2;
+    /** Une partie a ete enregistree par un point de controle ou une capsule : la mort y ramene. */
+    private boolean checkpointSaved;
     private final List<Integer> inventory = new ArrayList<>();
     /** Essais : -Dgs.alert=true alerte tous les ennemis et suit le plus proche. */
     private static final boolean ALERT_TEST = Boolean.getBoolean("gs.alert");
@@ -279,11 +285,14 @@ public final class Main extends SimpleApplication {
 
         movement = new PlayerMovement(cam, scene);
         movement.register(inputManager);
+        applyBodySpeeds();
         inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
         inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
         inputManager.addMapping("Partir", new KeyTrigger(KeyInput.KEY_RETURN));
-        inputManager.addMapping("Sonde", new KeyTrigger(KeyInput.KEY_B), new com.jme3.input.controls.MouseButtonTrigger(
+        // touches du manuel : Suppr (sonde), Alt droite (tir) ; B, clics et Ctrl en plus
+        inputManager.addMapping("Sonde", new KeyTrigger(KeyInput.KEY_DELETE), new KeyTrigger(KeyInput.KEY_B),
+                new com.jme3.input.controls.MouseButtonTrigger(
                 com.jme3.input.MouseInput.BUTTON_RIGHT));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
             if (pressed && outro == null) {
@@ -306,10 +315,38 @@ public final class Main extends SimpleApplication {
                 }
             }
         }, "Sauver", "Reprendre");
-        int[] slotKeys = {KeyInput.KEY_1, KeyInput.KEY_2, KeyInput.KEY_3, KeyInput.KEY_4};
+        // pause (F10) avec le texte de l'executable ; regarder derriere soi (antislash, tenue)
+        inputManager.addMapping("Pause", new KeyTrigger(KeyInput.KEY_F10), new KeyTrigger(KeyInput.KEY_PAUSE));
+        inputManager.addMapping("Derriere", new KeyTrigger(KeyInput.KEY_BACKSLASH));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (name.equals("Pause")) {
+                if (pressed && outro == null && briefing == null && anim == null) {
+                    setPaused(!paused);
+                }
+            } else if (pressed != lookingBack && !paused) {
+                lookingBack = pressed;
+                cam.setRotation(new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y).multLocal(cam.getRotation()));
+            }
+        }, "Pause", "Derriere");
+        // touche Help de l'Amiga ($4F8E4) : H ou Inser ; avec Maj, la fiche du corps incarne
+        inputManager.addMapping("Aide", new KeyTrigger(KeyInput.KEY_H), new KeyTrigger(KeyInput.KEY_INSERT));
+        inputManager.addMapping("Maj", new KeyTrigger(KeyInput.KEY_LSHIFT), new KeyTrigger(KeyInput.KEY_RSHIFT));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (name.equals("Aide")) {
+                helpHeld = pressed;
+                helpT = 0;
+                if (!pressed) {
+                    setMessage("", -1);
+                }
+            } else {
+                shiftHeld = pressed;
+            }
+        }, "Aide", "Maj");
+        int[][] slotKeys = {{KeyInput.KEY_F1, KeyInput.KEY_1}, {KeyInput.KEY_F2, KeyInput.KEY_2},
+            {KeyInput.KEY_F3, KeyInput.KEY_3}};
         for (int i = 0; i < slotKeys.length; i++) {
             final int slot = i;
-            inputManager.addMapping("Emplacement" + i, new KeyTrigger(slotKeys[i]));
+            inputManager.addMapping("Emplacement" + i, new KeyTrigger(slotKeys[i][0]), new KeyTrigger(slotKeys[i][1]));
             inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
                 if (pressed && outro == null) {
                     select(slot);
@@ -317,7 +354,8 @@ public final class Main extends SimpleApplication {
             }, "Emplacement" + i);
         }
         inputManager.addMapping("Tirer", new com.jme3.input.controls.MouseButtonTrigger(
-                com.jme3.input.MouseInput.BUTTON_LEFT), new KeyTrigger(KeyInput.KEY_LCONTROL));
+                com.jme3.input.MouseInput.BUTTON_LEFT), new KeyTrigger(KeyInput.KEY_LCONTROL),
+                new KeyTrigger(KeyInput.KEY_RMENU));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
             if (pressed) {
                 fire();
@@ -481,6 +519,7 @@ public final class Main extends SimpleApplication {
                 LevelScene.yawDegrees(at.angle()) * FastMath.DEG_TO_RAD, 0));
         if (movement != null) {
             movement.setScene(scene);
+            applyBodySpeeds();
         }
         int strength = 100;
         try {
@@ -617,6 +656,80 @@ public final class Main extends SimpleApplication {
         showLiftChoice();
     }
 
+    /** Vitesses de marche et de course du corps incarne (fiche +0x3A / +0x3C). */
+    private void applyBodySpeeds() {
+        if (movement == null || level == null || body < 1) {
+            return;
+        }
+        try {
+            fov.gs.data.ObjectFrames.EnemyType et = level.objects().enemyType(0x900 + (body - 1) * 0x40);
+            movement.setBodySpeeds(et.word(0x3A), et.word(0x3C));
+        } catch (RuntimeException e) {
+            // corps absent de ce niveau : vitesses inchangees
+        }
+    }
+
+    /** Son commun de l'en-tete, joue sans position (a l'oreille du joueur). */
+    private void playCommon(LevelMap.CommonSound s) {
+        if (scene != null) {
+            scene.playSound(level.map().commonSound(s), cam.getLocation());
+        }
+    }
+
+    private boolean paused;
+    private boolean lookingBack;
+    private fov.gs.data.ExeTexts exeTexts;
+
+    /** Pause : tout s'arrete, texte « - pause - hit f10 to continue. » de l'executable. */
+    private void setPaused(boolean p) {
+        paused = p;
+        if (p) {
+            if (exeTexts == null) {
+                try {
+                    exeTexts = fov.gs.data.ExeTexts.readIfPresent(data);
+                } catch (IOException e) {
+                    exeTexts = null;
+                }
+            }
+            String t = exeTexts == null ? null : exeTexts.find("pause");
+            setMessage(t == null ? "- pause -" : t, infoTable());
+            flyCam.setEnabled(false);
+        } else {
+            setMessage("", -1);
+            flyCam.setEnabled(true);
+        }
+    }
+
+    private boolean helpHeld;
+    private boolean shiftHeld;
+    private float helpT;
+
+    /**
+     * Fiche d'aide tenue ($4F8E0) : objet en main (message 0x593 + n, n = 0x20 sans objet)
+     * ou, avec Maj, creature du corps incarne (0x5B4 + corps) ; un caractere par tick, dans
+     * la table de couleur de l'en-tete +0x3C.
+     */
+    private void updateHelp(float tpf) {
+        if (!helpHeld || stage == null || messageView == null) {
+            return;
+        }
+        helpT += tpf;
+        int n;
+        if (shiftHeld) {
+            n = fov.gs.data.StageFile.MSG_CREATURE + Math.max(1, body);
+        } else {
+            int item = selected == 0 ? bodyWeapon
+                    : selected <= inventory.size() ? inventory.get(selected - 1) - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT
+                    : 0x20;
+            n = fov.gs.data.StageFile.MSG_ITEM + item;
+        }
+        String text = stage.message(n);
+        if (text != null) {
+            messageView.setText(text, infoTable(), (int) (helpT * 50));
+            messageT = 0.1f;
+        }
+    }
+
     /** Temps accumule pour le contact, applique au plus une fois par tick ($56504). */
     private float touchClock;
 
@@ -713,12 +826,21 @@ public final class Main extends SimpleApplication {
     private boolean take(fov.gs.data.ObjectFrames.ObjectType t) {
         switch (t.itemClass()) {
             case fov.gs.data.ObjectFrames.ObjectType.HEALTH -> {
-                if (health >= maxHealth) {
+                // soin ($53970) : pris seulement si les degats subis atteignent 128, qu'il divise par deux
+                int taken = maxHealth - health;
+                if (taken >> 7 == 0) {
                     return false;
                 }
-                health = Math.min(maxHealth, health + t.strength());
+                health = maxHealth - taken / 2;
             }
-            case fov.gs.data.ObjectFrames.ObjectType.ENERGY -> energy += t.strength();
+            case fov.gs.data.ObjectFrames.ObjectType.ENERGY -> {
+                // gemme ($53A84) : recharge l'arme en main si sa fiche le permet (+0x1C), de +0x06
+                fov.gs.data.HandWeapons.Weapon w = heldWeapon();
+                if (w == null || hands.weaponWord(w.item(), 0x1C) == 0) {
+                    return false;
+                }
+                ammo.put(w.item(), ammoOf(w) + hands.weaponWord(w.item(), 0x06));
+            }
             default -> {
                 int item = t.number() - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT;
                 if (item >= 0 && item < 32 && (bodyItems >> item & 1) == 0) {
@@ -856,6 +978,7 @@ public final class Main extends SimpleApplication {
             startOutro();
             return;
         }
+        playCommon(LevelMap.CommonSound.LIFT);
         try {
             System.out.println("Ascenseur : niveau " + d.levelName() + ", arrivee " + d.arrival());
             showLevel(Level.load(data, d.levelName()), d.arrival());
@@ -1032,6 +1155,7 @@ public final class Main extends SimpleApplication {
         probeT = 0;
         bodyPos.set(cam.getLocation());
         bodyRot.set(cam.getRotation());
+        playCommon(LevelMap.CommonSound.PROBE_LAUNCH);
         showMessage("sonde");
         System.out.println("Sonde lancee");
     }
@@ -1072,11 +1196,13 @@ public final class Main extends SimpleApplication {
         if (target != null) {
             if (target.stunT > 0) {
                 takeOver(target);
-            } else {
-                scene.damage(target, level.map().probeDamage(), level.map().probeEnergyDamage());
-                System.out.printf(Locale.ROOT, "Sonde : ennemi %x touche, energie %d%n", target.number, target.energy);
+                playCommon(LevelMap.CommonSound.TAKEOVER);
+                return;                                // pas de cout apres une prise ($50C80)
             }
+            scene.damage(target, level.map().probeDamage(), level.map().probeEnergyDamage());
+            System.out.printf(Locale.ROOT, "Sonde : ennemi %x touche, energie %d%n", target.number, target.energy);
         }
+        playCommon(LevelMap.CommonSound.PROBE_RETURN);
         int cost = Math.round(64f * health / Math.max(1, maxHealth));
         health = Math.max(1, health - cost);
         updateHealth();
@@ -1106,6 +1232,7 @@ public final class Main extends SimpleApplication {
             shell.energy = -1;
         }
         body = (e.number - 0x900) / 0x40 + 1;
+        applyBodySpeeds();
         bodyWeapon = et.word(0x4E);
         bodyItems = (long) et.word(0x32) << 16 | et.word(0x34);
         maxHealth = Math.max(1, et.strength() * toughness);
@@ -1176,6 +1303,7 @@ public final class Main extends SimpleApplication {
 
     /** Sauvegarde la partie (point de controle d'un script, ou F5). */
     private void saveGame(String why) {
+        checkpointSaved = true;
         rememberLevel();
         GameSave g = new GameSave();
         g.level = level.number();
@@ -1225,6 +1353,7 @@ public final class Main extends SimpleApplication {
             System.arraycopy(g.vars, 0, scriptVars, 0, scriptVars.length);
             scriptLong[0] = g.longVar;
             body = g.body;
+            applyBodySpeeds();
             bodyWeapon = g.bodyWeapon;
             bodyItems = g.bodyItems;
             selected = Math.min(g.selected, inventory.size());
@@ -1607,8 +1736,26 @@ public final class Main extends SimpleApplication {
             updateHealth();
             return;
         }
+        LevelScene.Pickup under = slot > 0 ? scene.itemUnder(cam.getLocation()) : null;
+        if (under != null && inventory.size() >= INVENTORY_SLOTS && slot <= inventory.size()) {
+            // echange ($4FCD4) : F2 / F3 au-dessus d'un objet le prend a la place de celui
+            // de l'emplacement, qui est pose au sol
+            int item = under.type.number() - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT;
+            if (item >= 0 && item < 32 && (bodyItems >> item & 1) != 0) {
+                int old = inventory.set(slot - 1, under.type.number());
+                scene.takeItem(under);
+                scene.dropItem(old, cam.getLocation());
+                fov.gs.data.HandWeapons.Weapon w = hands == null ? null : hands.weapon(item);
+                if (w != null && !ammo.containsKey(item)) {
+                    ammo.put(item, under.type.strength() > 0 ? under.type.strength() : w.ammo());
+                }
+                itemEvent = item + 1;
+                System.out.printf(Locale.ROOT, "Echange : objet %02X pose, objet %02X pris%n", old, under.type.number());
+                selected = -1;                             // force le son du choix
+            }
+        }
         if (slot != selected) {
-            fov.gs.data.HandWeapons.Weapon before = heldWeapon();
+            fov.gs.data.HandWeapons.Weapon before = selected < 0 ? null : heldWeapon();
             selected = slot;
             fov.gs.data.HandWeapons.Weapon w = heldWeapon();
             if (w != null && (before == null || before.item() != w.item())) {
@@ -1662,6 +1809,10 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (paused) {
+            countShot();
+            return;
+        }
         if (briefing != null) {
             briefing.update(tpf);
             countShot();
@@ -1689,9 +1840,15 @@ public final class Main extends SimpleApplication {
                         cam.getLocation().x, cam.getLocation().z);
             }
         }
+        updateHelp(tpf);
         if (respawnT >= 0) {
             respawnT -= tpf;
             if (respawnT < 0) {
+                if (checkpointSaved && Files.exists(GameSave.defaultFile())) {
+                    // manuel : on repart de la derniere position enregistree par un BioShifter
+                    loadGame();
+                    return;
+                }
                 try {
                     fullHealth = true;
                     showLevel(Level.load(data, level.number()));
