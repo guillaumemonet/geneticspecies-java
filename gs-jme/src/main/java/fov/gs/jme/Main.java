@@ -174,8 +174,13 @@ public final class Main extends SimpleApplication {
     private float probeRecharge;
     private final Vector3f bodyPos = new Vector3f();
     private final Quaternion bodyRot = new Quaternion();
-    /** Vitesse de la sonde en cases par seconde, et duree maximale (150 ticks, $50C3E). */
-    private static final float PROBE_SPEED = 8f;
+    /**
+     * Vitesse de la sonde en cases par seconde : le jeu avance chaque tick du vecteur de cap
+     * decale de 10 bits ($50EF6-$50F06), soit 16 unites (12,5 cases/s) avec une table
+     * trigonometrique d'amplitude 0x4000 (table generee au demarrage, amplitude supposee) ;
+     * duree maximale 150 ticks ($50C3E).
+     */
+    private static final float PROBE_SPEED = 16f / 2f * 50f / 64f * 2f;
     private static final float PROBE_SECONDS = 3f;
     /** Essais : -Dgs.probe=N lance N sondes de suite. */
     private int probesLeft = Integer.getInteger("gs.probe", 0);
