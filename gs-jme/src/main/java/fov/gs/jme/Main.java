@@ -552,6 +552,10 @@ public final class Main extends SimpleApplication {
                 stop();
                 yield "sortie";
             }
+            case 6 -> {                                   // +0x58 du joueur = 10 : les yeux au ras du sol
+                eyeY = eyeOf(10);
+                yield "yeux au ras du sol";
+            }
             case 8 -> {                                   // bits 4 et 2 de +0x25 du joueur effaces
                 cheatGod = true;
                 yield "ni tirs ni souffles ne touchent le joueur";
@@ -1305,6 +1309,16 @@ public final class Main extends SimpleApplication {
         showLiftChoice();
     }
 
+    /**
+     * Hauteur des yeux du corps incarne : WORD +0x58 de sa fiche, de 0 (sol) a 255 (plafond)
+     * ($547DA : horizon du rendu ; soldat 0xA0, face hugger 0x41 ; la sonde vole a 0x80).
+     */
+    private float eyeY = LevelScene.EYE_HEIGHT;
+
+    private static float eyeOf(int v) {
+        return LevelScene.WALL_HEIGHT * Math.max(1, Math.min(255, v)) / 256f;
+    }
+
     /** Vitesses de marche et de course du corps incarne (fiche +0x3A / +0x3C). */
     private void applyBodySpeeds() {
         if (movement == null || level == null || body < 1) {
@@ -1312,6 +1326,9 @@ public final class Main extends SimpleApplication {
         }
         try {
             fov.gs.data.ObjectFrames.EnemyType et = level.objects().enemyType(0x900 + (body - 1) * 0x40);
+            if (et.word(0x58) > 0) {
+                eyeY = eyeOf(et.word(0x58));
+            }
             movement.setBodySpeeds(et.word(0x3A), et.word(0x3C));
         } catch (RuntimeException e) {
             // corps absent de ce niveau : vitesses inchangees
@@ -1599,7 +1616,7 @@ public final class Main extends SimpleApplication {
         }
         updateHealth();
         Vector3f from = cam.getLocation().add(cam.getDirection().mult(0.5f));
-        from.y = LevelScene.EYE_HEIGHT - 0.4f;
+        from.y = cam.getLocation().y - 0.4f;
         if (w != null && scene.launch(from, cam.getDirection(), w, true, "joueur")) {
             System.out.printf(Locale.ROOT, "Tir : projectile de l'arme %d (degats %d)%n", w.item(), w.damage());
             return;
@@ -2253,7 +2270,15 @@ public final class Main extends SimpleApplication {
 
         @Override
         public void damagePlayer(int amount) {
-            playerHit(amount, "script");
+            // action 13 ($51C00) : degats subis -= b x ticks ; b est negatif dans les scripts
+            // (-1 a -5000 : -b par tick), un debordement donne 0x7FFF, la mort
+            int d = -amount * ticks;
+            if (d > 0) {
+                playerHit(Math.min(d, 0x7FFF), "script");
+            } else if (d < 0) {
+                health = Math.min(maxHealth, health - d);
+                updateHealth();
+            }
         }
 
         @Override
@@ -2524,6 +2549,13 @@ public final class Main extends SimpleApplication {
             }
         }
         updateHelp(tpf);
+        if (!movement.isFlying()) {
+            Vector3f c = cam.getLocation();
+            float y = probing ? eyeOf(0x80) : eyeY;
+            if (Math.abs(c.y - y) > 1e-4f) {
+                cam.setLocation(new Vector3f(c.x, y, c.z));
+            }
+        }
         if (mapOverlay != null && !probing) {
             mapOverlay.update(cam.getLocation(), cam.getDirection(), tpf);
         }
