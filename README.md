@@ -60,7 +60,7 @@ objets du niveau, munitions au maximum, inventaire sans limite) ; les mêmes en 
 objet suivant / précédent.
 Langue des messages et briefings : `-Dgs.langue=French` (anglais par défaut).
 Vue toujours horizontale, comme le jeu. Vol libre sans collisions : `-Dgs.fly=true` puis F (débogage). Page suivante / précédente : changer de niveau.
-Échap : menu du jeu (exit to os, level code, load saved game, quit game, return to game) ; Échap + ~ : sortie rapide.
+Échap : menu du jeu (exit to os, level code, load saved game, quit game, return to game) ; Échap + ~ : sortie rapide. Le manuel attribue à Échap une éjection hors du corps hôte, absente du jeu publié (la touche y ouvre ce menu, $4F79C).
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
 ## Modules
