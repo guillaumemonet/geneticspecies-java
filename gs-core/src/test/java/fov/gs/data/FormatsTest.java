@@ -628,4 +628,27 @@ class FormatsTest {
             assertTrue(Math.abs(Math.min(255, model) - t.channel(14, 0x80, v, 0)) <= 1, "v " + v);
         }
     }
+
+    /** Menus de l'executable : menu des terminaux, reglages, touches, positions. */
+    @Test
+    void menusDuJeu() throws IOException {
+        String data = System.getProperty("gs.data");
+        assumeTrue(data != null, "-Dgs.data non fourni");
+        GameMenus m = GameMenus.readIfPresent(Path.of(data));
+        assumeTrue(m != null, "GeneticSpecies.Exe absent");
+        GameMenus.Page main = m.page(GameMenus.TERMINAL);
+        assertEquals("- genetic species -", main.title());
+        assertEquals(List.of("exit to os", "information", "level code", "load saved game", "config settings",
+                "engine settings", "disconnect"), main.lines().stream()
+                .filter(l -> l.kind() == GameMenus.Kind.ITEM).map(GameMenus.Line::text).toList());
+        assertEquals(8.0f, main.lines().get(main.lines().size() - 1).y());      // 1.5 + 6 + 0.5
+        GameMenus.Line volume = m.page(11).lines().stream().filter(l -> l.text().equals("volume:")).findFirst().orElseThrow();
+        assertEquals(GameMenus.Kind.OPTION, volume.kind());
+        assertEquals(6, volume.choices().size());
+        assertEquals(GameMenus.Kind.KEY, m.page(59).lines().get(1).kind());
+        assertEquals(GameMenus.Kind.INPUT, m.page(GameMenus.PASSWORD).lines().stream()
+                .filter(l -> l.kind() != GameMenus.Kind.TEXT).findFirst().orElseThrow().kind());
+        assertTrue(m.pageTitled("credits") != null);
+        assertTrue(m.keyNames().size() > 100);
+    }
 }

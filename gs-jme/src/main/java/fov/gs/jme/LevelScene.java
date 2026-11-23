@@ -287,6 +287,29 @@ final class LevelScene {
         return true;
     }
 
+    /**
+     * Attribut de la texture du premier mur plein dans la direction {@code dir}, a moins de
+     * {@code reach} cases ($52B7E : la case visee), 0 s'il n'y en a pas.
+     */
+    int wallAttributeAhead(Vector3f from, Vector3f dir, float reach) {
+        Vector3f d = new Vector3f(dir.x, 0, dir.z);
+        if (d.lengthSquared() < 1e-6f) {
+            return 0;
+        }
+        d.normalizeLocal();
+        for (float t = 0; t <= reach; t += 0.05f) {
+            int x = (int) Math.floor(from.x + d.x * t);
+            int z = (int) Math.floor(from.z + d.z * t);
+            if (x < 0 || z < 0 || x >= LevelMap.WIDTH || z >= LevelMap.HEIGHT) {
+                return 0;
+            }
+            if (LevelMap.isSolid(level.map().wallCell(x, z))) {
+                return level.walls().attribute(wallStripAt(z * LevelMap.WIDTH + x) / WallTextures.STRIPS_PER_TEXTURE);
+            }
+        }
+        return 0;
+    }
+
     int switchCount() {
         return switches.size();
     }

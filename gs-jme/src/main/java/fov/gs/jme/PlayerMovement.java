@@ -44,6 +44,12 @@ final class PlayerMovement implements ActionListener {
     private boolean right;
     private boolean flying;
     private boolean running;
+    /** Reglage « always run » du menu : courir sans tenir la touche ($52EB2). */
+    private boolean alwaysRun;
+
+    void setAlwaysRun(boolean on) {
+        alwaysRun = on;
+    }
     private float walkSpeed = WALK_SPEED;
     private float runSpeed = WALK_SPEED * 1.5f;
 
@@ -157,7 +163,7 @@ final class PlayerMovement implements ActionListener {
         if (move.lengthSquared() < 1e-6f) {
             return;
         }
-        move.normalizeLocal().multLocal((running ? runSpeed : walkSpeed) * tpf);
+        move.normalizeLocal().multLocal((running || alwaysRun ? runSpeed : walkSpeed) * tpf);
         Vector3f p = cam.getLocation().clone();
         // par petits pas (une image longue ne doit pas faire sauter une paroi), un axe apres
         // l'autre : on glisse le long d'un mur au lieu de s'y arreter net
