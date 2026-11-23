@@ -17,7 +17,7 @@ d'origine sont décodés à la volée, en mémoire, au chargement de chaque nive
 plafond du niveau, objets animés, halos translucides rendus d'après les tables de mélange
 d'origine, ennemis orientés selon l'angle de vue, portes qui s'ouvrent avec leur son,
 lampes qui clignotent, départ du joueur, collisions avec les murs et les portes fermées.
-Pas encore de combat ni d'interface de jeu.*
+Ces captures datent des premières versions : combat, interface, menus et IA ont été ajoutés depuis.*
 
 ---
 
@@ -91,11 +91,11 @@ l'exécutable d'origine (`GeneticSpecies.Exe`, 68020) qui confirment la lecture.
 | `LevelNN.Samples` | 256 sons PCM 8 bits, avec fréquence, volume, priorité et boucle ; joués dans jME en 3D | complet |
 | `LevelNN.Alpha` | 13 tables 256 × 256 : mélange des images translucides, et table d'ombrage (256 niveaux) | complet ; translucidité ajustée sur les tables, ombrage exact |
 | `TrueGenetic.24Bit` | tables du mode carte graphique 24 bits ($5FF60) : 18 tables 256 × 256 × `[B, G, R, 0]`, associées à chaque table `Alpha` par sa signature T[0x7F7F] ; fonctions par canal pour les sprites et les textes, index → couleur ombrée pour le décor | complet : translucidité et ombrage exacts (le mélange des sprites y est linéaire par canal, rendu à une unité près en alpha prémultiplié) |
-| `StageNN.langue` | réseau des ascenseurs (la destination `0xFE` termine la partie) ; **scripts des niveaux** (entrée 0x582 pour l'étape, 0x582 + unité du niveau) : blocs de conditions et d'actions exécutés à chaque image — portes verrouillées, cartes d'accès, corps requis, interrupteurs, minuteries, variables, ordres aux ennemis ; messages traduits (entrée 0x593 + n) | ascenseurs ; interpréteur de scripts (portes, cartes, corps, murs, messages, minuteries, variables, ordres aux ennemis, ambiances sonores) ; patrouilles et sauvegarde à faire |
+| `StageNN.langue` | réseau des ascenseurs (la destination `0xFE` termine la partie) ; **scripts des niveaux** (entrée 0x582 pour l'étape, 0x582 + unité du niveau) : blocs de conditions et d'actions exécutés à chaque image — portes verrouillées, cartes d'accès, corps requis, interrupteurs, minuteries, variables, ordres aux ennemis ; messages traduits (entrée 0x593 + n) | ascenseurs ; interpréteur de scripts (portes, cartes, corps, murs, messages, minuteries, variables, ordres aux ennemis, ambiances sonores, éclairage, minuterie) ; sauvegarde au format du moteur (le format d'origine `S:Genetic.SavedGame` n'est pas repris) |
 | `LevelNN.Explode` | projectiles et explosions : le jeu recopie sa table à la place des entrées 0x100-0x8FF d'`Objects` ; l'arme n tire l'image 0x100 + 64 n, dont la fiche donne vol, impact, rayon et dégâts de zone | projectiles et impacts dans le moteur |
 | `Viewer1-3.Pictures` | briefings montrés en arrivant dans une étape : groupes de 17 entrées (16 langues, dans l'ordre du jeu, puis la palette), pages 320 × 256 en 8 plans non entrelacés | affichés dans le moteur, dans la langue choisie |
 | `LevelFE.Objects` | séquence de fin, jouée par `LevelFE.Map` (petit programme « GS-outtro » que le jeu lance en quittant vers `0xFE`) : 6 pages 640 × 256 (8 plans non entrelacés, palette RGB, durées des fondus à 50 Hz), générique défilant 640 × 2048 en 32 couleurs, musique au format Tracker Packer 3 (`CPLX_TP3`, un ProTracker compacté) | pages, générique et musique joués dans le moteur (lecteur TP3 en Java pur) |
-| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) ; police et icônes de l'interface (entrées 6 et 7, lignes de droite à gauche) | armes en main et fiches d'armes utilisées ; tables de projection non utilisées |
+| `Winsiz*` | une version par largeur de vue : tables de projection, **armes vues en main** (entrée 0 : 4 images par objet d'inventaire, repos et tir, sous forme de *sprites compilés* — du code 68000 qui recopie les pixels — exécutés par un petit interpréteur Java), fiches des 32 armes (entrée 11 : dégâts, cadence, munitions, chargeur, vitesse et durée du projectile) ; police et icônes de l'interface (entrées 6 et 7, lignes de droite à gauche) | armes en main, fiches d'armes, police, fond des menus (entrée 5) ; tables de projection du rendu logiciel (entrées 1 à 3, 8 à 10) inutiles au rendu 3D ; entrée 4 (image du viseur laser) remplacée par un point |
 | `Gs-Foreword.Dat`, `Gs-Intro.Dat` | prologue (4 pages) et titre (10 pages) : même format que `LevelFE.Objects`, sans générique, chacun avec sa musique TP3 | joués à l'ouverture |
 | `GS-Anim*.SPL` | animation d'introduction : un fichier CDXL standard (« PAN », lu par `Playanim` = cdgsxl) découpé en 10 morceaux ; 4 214 images 275 × 140 en HAM8, son 8 bits à 11 025 Hz (`xlspeed=280` du script de lancement) | jouée à l'ouverture, les morceaux enchaînés en mémoire |
 
@@ -167,7 +167,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Changement de niveau dans le moteur (Page suivante / précédente)
 - [x] Ascenseurs : menu des destinations, arrivée dans la bonne cabine du niveau visé
 - [x] Fin de la partie (destination `0xFE` des ascenseurs) : pages de fin en fondu et générique défilant, comme `LevelFE.Map` ; musique « gs-game over » jouée par un lecteur TP3 en Java (`./gradlew :gs-cli:cli --args="music <dossier> fin.wav"` pour l'écouter seule)
-- [ ] Animations des ennemis (8 directions), comportement
+- [x] Animations des ennemis (8 directions ; marche, tir, coup reçu, étourdissement, mort) et IA d'origine ($57A32 : états, ordres, graphe de chemins, combat, fuite, bruit)
 - [x] Collisions : marge de la grille, objets solides (fiche +0x25), portes fermées
 - [x] Fermeture automatique des portes avec leur son
 - [x] Premier combat : tir, ennemis touchés et tués (poses du jeu), objets destructibles

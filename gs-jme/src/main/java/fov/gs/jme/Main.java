@@ -1671,8 +1671,8 @@ public final class Main extends SimpleApplication {
 
     /**
      * Tir droit devant avec l'arme en main : cadence (+0x02 de la fiche), munitions
-     * (+0x04, illimitees si +0x2A), degats (+0x00) et portee du projectile. Le projectile
-     * est remplace par un tir instantane.
+     * (+0x04, illimitees si +0x2A), chargeur (+0x08, rechargement +0x26), degats (+0x00) ;
+     * l'arme lance le projectile de sa fiche Explode (0x100 + 64 n).
      */
     private void fire() {
         if (respawnT >= 0 || outro != null || weaponView != null && !weaponView.armed()) {

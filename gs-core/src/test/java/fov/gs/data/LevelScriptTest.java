@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 class LevelScriptTest {
 
     /** Monde factice : portes par case, messages et evenements pilotes par le test. */
-    static final class FakeWorld implements LevelScript.World {
+    static class FakeWorld implements LevelScript.World {
         final Map<Integer, boolean[]> doors = new HashMap<>();   // [verrouillee, ouverte]
         final List<Integer> messages = new ArrayList<>();
         boolean entered;
@@ -57,6 +57,11 @@ class LevelScriptTest {
         @Override public void triggerObject(int cell) { }
         @Override public int ticks() { return 1; }
         @Override public void unsupported(int code, int a, int b) { }
+        @Override public void setShadeTable(int entry) { }
+        @Override public void setTouchEffect(int cell, int value) { }
+        @Override public void showTimer(int value, int colour) { }
+        @Override public void removeHeldItem() { }
+        @Override public void stopPlayer() { }
 
         @Override
         public LevelScript.Door door(int cell) {
@@ -173,5 +178,52 @@ class LevelScriptTest {
         ls.run(w);
         assertFalse(w.doors.get(1896)[0], "deverrouillee apres le briefing");
         assertTrue(w.doors.get(1896)[1], "et ouverte");
+    }
+
+    /**
+     * Les 19 niveaux se chargent, et leurs scripts (niveau et etape) tournent 300 images
+     * sans action ni condition non reproduite.
+     */
+    @Test
+    void tousLesNiveaux() throws IOException {
+        String data = System.getProperty("gs.data");
+        assumeTrue(data != null, "-Dgs.data non fourni");
+        Path dir = Path.of(data);
+        assumeTrue(Files.isDirectory(dir));
+        List<String> levels = new ArrayList<>();
+        try (var files = Files.list(dir)) {
+            files.map(f -> f.getFileName().toString()).filter(n -> n.matches("Level[0-9][0-9][.]Map")).sorted()
+                    .forEach(n -> levels.add(n.substring(5, 7)));
+        }
+        assertEquals(19, levels.size(), "niveaux " + levels);
+        List<String> missing = new ArrayList<>();
+        for (String n : levels) {
+            Level lv = Level.load(dir, n);
+            assertTrue(lv.map().placements().size() > 0, n);
+            StageFile stage = StageFile.forLevel(dir, n);
+            int[] vars = new int[LevelScript.VARIABLES];
+            long[] longVar = new long[1];
+            byte[] own = stage.levelScript(Integer.parseInt(n, 16));
+            byte[] common = stage.stageScript();
+            LevelScript a = own == null ? null : new LevelScript(own, vars, longVar);
+            LevelScript b = common == null ? null : new LevelScript(common, vars, longVar);
+            FakeWorld w = new FakeWorld() {
+                @Override
+                public void unsupported(int code, int x, int y) {
+                    missing.add(n + ":" + code);
+                }
+            };
+            for (int f = 0; f < 300; f++) {
+                w.entered = f == 0;
+                w.enter = f % 40 == 20;
+                if (a != null) {
+                    a.run(w);
+                }
+                if (b != null) {
+                    b.run(w);
+                }
+            }
+        }
+        assertTrue(missing.isEmpty(), "non reproduites : " + missing);
     }
 }
