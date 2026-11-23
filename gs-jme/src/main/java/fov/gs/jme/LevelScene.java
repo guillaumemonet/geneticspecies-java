@@ -830,43 +830,6 @@ final class LevelScene {
         brain.order(e, order);
     }
 
-    /** Ancien modele d'ordres (avant le portage de l'IA), garde pour reference. */
-    static void commandLegacy(EnemyActor e, int order) {
-        switch (order) {
-            case 0, 6, 7, 12 -> {
-                e.canMove = true;
-                e.canAttack = true;
-            }
-            case 3, 11 -> {
-                e.canMove = false;
-                e.canAttack = false;
-                e.alerted = false;
-            }
-            case 10 -> {
-                e.canMove = true;
-                e.canAttack = false;
-                e.alerted = false;
-            }
-            case 9 -> {
-                e.canMove = false;
-                e.canAttack = true;
-            }
-            case 4, 5 -> {
-                e.canMove = true;
-                e.canAttack = true;
-                e.alerted = true;
-            }
-            case 1, 2 -> {
-                e.canAttack = true;
-                e.alerted = true;
-                e.poseT = 0.6f;
-                e.poseRow = order == 1 ? 5 : 6;
-            }
-            default -> {
-            }
-        }
-    }
-
     /**
      * Arme de chaque ennemi d'apres sa fiche (+0x4E) : degats (+0x00 de la fiche d'arme),
      * cadence (+0x02) et portee (vitesse x duree du projectile), comme le tir du jeu ($58838).
@@ -897,105 +860,6 @@ final class LevelScene {
         e.weapon = w;
         e.attackDelay = Math.max(0.3f, w.delaySeconds());
         e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
-    }
-
-    /**
-     * Passage en alerte : l'ennemi lance son cri (evenement d0=5 de sa fiche, $57D68) une
-     * seule fois ; le tir, lui, joue le son de depart de son projectile.
-     */
-    private void alert(EnemyActor e) {
-        if (e.alerted || !e.canAttack) {
-            return;
-        }
-        e.alerted = true;
-        if (sounds != null) {
-            sounds.play(level.objects().sound(ObjectFrames.CRY, e.number), e.center);
-        }
-    }
-
-    /** Vitesse d'errance, plus lente que la poursuite (valeur choisie, non lue dans le jeu). */
-    static final float WANDER_SPEED = 1.2f;
-
-    /**
-     * Errance d'un ennemi au repos, comme l'etat 0 du jeu avec le bit 0 ($57CA8) : il va
-     * au noeud le plus proche de sa zone, tire une destination au hasard parmi les noeuds
-     * ($58598) et suit la matrice des prochains sauts de la carte ($58620) ; arrive, il en
-     * choisit une autre.
-     */
-    private void wander(EnemyActor a, float tpf) {
-        LevelMap m = level.map();
-        int count = m.nodeCount();
-        if (count < 2) {
-            return;
-        }
-        if (a.nextNode == 0) {
-            int cx = (int) Math.floor(a.center.x);
-            int cz = (int) Math.floor(a.center.z);
-            List<Integer> candidates = m.zoneNodes(m.zone(cx, cz));
-            if (candidates.isEmpty()) {
-                candidates = new ArrayList<>();
-                for (int n = 1; n <= count; n++) {
-                    candidates.add(n);
-                }
-            }
-            float best = Float.MAX_VALUE;
-            for (int n : candidates) {
-                int c = m.nodeCell(n);
-                if (c < 0) {
-                    continue;
-                }
-                float dx = (c & 0xFF) + 0.5f - a.center.x;
-                float dz = (c >> 8) + 0.5f - a.center.z;
-                if (dx * dx + dz * dz < best) {
-                    best = dx * dx + dz * dz;
-                    a.nextNode = n;
-                }
-            }
-            a.node = 0;
-            a.dest = 0;
-            if (a.nextNode == 0) {
-                return;
-            }
-        }
-        int c = m.nodeCell(a.nextNode);
-        float tx = (c & 0xFF) + 0.5f;
-        float tz = (c >> 8) + 0.5f;
-        float dx = tx - a.center.x;
-        float dz = tz - a.center.z;
-        float d = FastMath.sqrt(dx * dx + dz * dz);
-        if (d < 0.3f || a.stuckT > 2f) {
-            a.stuckT = 0;
-            a.node = a.nextNode;
-            for (int tries = 0; tries < 8 && (a.dest == 0 || a.dest == a.node); tries++) {
-                int pick = 1 + (int) (Math.random() * count);
-                a.dest = pick != a.node ? pick : 0;
-            }
-            int next = a.dest == 0 ? 0 : m.nextHop(a.dest, a.node);
-            if (next == 0) {
-                a.dest = 0;
-                return;
-            }
-            a.nextNode = next;
-            return;
-        }
-        Vector3f move = new Vector3f(dx / d, 0, dz / d);
-        a.facing = move;
-        float step = WANDER_SPEED * tpf;
-        float ox = a.center.x;
-        float oz = a.center.z;
-        float nx = a.center.x + move.x * step;
-        float nz = a.center.z + move.z * step;
-        if (enemyCanStand(nx + Math.signum(move.x) * 0.4f, a.center.z)) {
-            a.center.x = nx;
-        }
-        if (enemyCanStand(a.center.x, nz + Math.signum(move.z) * 0.4f)) {
-            a.center.z = nz;
-        }
-        float moved = Math.abs(a.center.x - ox) + Math.abs(a.center.z - oz);
-        a.stuckT = moved < step * 0.3f ? a.stuckT + tpf : 0;
-        a.pivot.setLocalTranslation(a.center.x, 0, a.center.z);
-        a.moving = moved > 0;
-        a.walkT += tpf;
     }
 
     /** Ordre a l'ennemi dont la case de depart est {@code id} ; faux s'il n'existe pas. */
@@ -1137,15 +1001,6 @@ final class LevelScene {
         this.playerHit = h;
     }
 
-    /** Un tir du joueur alerte les ennemis a portee d'oreille (manuel : « noise »). */
-    private void noise(Vector3f where) {
-        for (Target t : targets) {
-            if (t instanceof EnemyActor e && e.alive() && e.center.distance(where) <= HEARING) {
-                alert(e);
-            }
-        }
-    }
-
     /** Ligne de vue entre deux points : ni mur ni porte fermee sur le segment. */
     boolean lineOfSight(Vector3f a, Vector3f b) {
         float dx = b.x - a.x;
@@ -1160,91 +1015,6 @@ final class LevelScene {
             }
         }
         return true;
-    }
-
-    /*
-     * Recherche de chemin. Le jeu d'origine utilise un graphe precalcule dans le Map
-     * (numero de zone par case, listes de points de passage : tables en +0x20 et +0x420 de
-     * la charge utile, lues en $58208), pas encore entierement decode. On obtient le meme
-     * resultat avec un champ de distances : parcours en largeur depuis la case du joueur a
-     * travers les cases ouvertes (portes comprises : les ennemis les ouvrent), recalcule au
-     * plus deux fois par seconde ; un ennemi qui ne voit pas le joueur le descend.
-     */
-    private final int[] flow = new int[LevelMap.WIDTH * LevelMap.HEIGHT];
-    private int flowFrom = -1;
-    private float flowAge;
-    static final float FLOW_REFRESH = 0.5f;
-
-    private void refreshFlow(int playerCell, float tpf) {
-        flowAge += tpf;
-        if (playerCell == flowFrom && flowAge < FLOW_REFRESH) {
-            return;
-        }
-        flowFrom = playerCell;
-        flowAge = 0;
-        java.util.Arrays.fill(flow, Integer.MAX_VALUE);
-        if (playerCell < 0 || playerCell >= flow.length) {
-            return;
-        }
-        int[] queue = new int[flow.length];
-        int head = 0;
-        int tail = 0;
-        flow[playerCell] = 0;
-        queue[tail++] = playerCell;
-        while (head < tail) {
-            int c = queue[head++];
-            int x = c % LevelMap.WIDTH;
-            int z = c / LevelMap.WIDTH;
-            int[] nb = {x > 0 ? c - 1 : -1, x < LevelMap.WIDTH - 1 ? c + 1 : -1,
-                z > 0 ? c - LevelMap.WIDTH : -1, z < LevelMap.HEIGHT - 1 ? c + LevelMap.WIDTH : -1};
-            for (int n : nb) {
-                if (n >= 0 && flow[n] == Integer.MAX_VALUE
-                        && !LevelMap.isSolid(level.map().wallCell(n % LevelMap.WIDTH, n / LevelMap.WIDTH))) {
-                    flow[n] = flow[c] + 1;
-                    queue[tail++] = n;
-                }
-            }
-        }
-    }
-
-    /**
-     * Direction a suivre depuis {@code from} pour se rapprocher du joueur par les couloirs :
-     * vers le centre de la case voisine la plus proche du joueur dans le champ de distances.
-     */
-    private Vector3f pathDirection(Vector3f from) {
-        int cx = (int) Math.floor(from.x);
-        int cz = (int) Math.floor(from.z);
-        int here = cz * LevelMap.WIDTH + cx;
-        if (here < 0 || here >= flow.length || flow[here] == Integer.MAX_VALUE) {
-            return null;
-        }
-        int best = here;
-        int[][] nb = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int[] d : nb) {
-            int nx = cx + d[0];
-            int nz = cz + d[1];
-            if (nx < 0 || nz < 0 || nx >= LevelMap.WIDTH || nz >= LevelMap.HEIGHT) {
-                continue;
-            }
-            int n = nz * LevelMap.WIDTH + nx;
-            if (flow[n] < flow[best]) {
-                best = n;
-            }
-        }
-        if (best == here) {
-            return null;
-        }
-        Vector3f target = new Vector3f(best % LevelMap.WIDTH + 0.5f, 0, best / LevelMap.WIDTH + 0.5f);
-        Vector3f dir = target.subtractLocal(from.x, 0, from.z);
-        return dir.lengthSquared() < 1e-6f ? null : dir.normalizeLocal();
-    }
-
-    /** Case ou peut aller le centre d'un ennemi : ni pleine ni sous une porte fermee. */
-    private boolean enemyCanStand(float x, float z) {
-        int cx = (int) Math.floor(x);
-        int cz = (int) Math.floor(z);
-        return cx >= 0 && cz >= 0 && cx < LevelMap.WIDTH && cz < LevelMap.HEIGHT
-                && !LevelMap.isSolid(level.map().wallCell(cx, cz)) && !closedDoorAt(cz * LevelMap.WIDTH + cx);
     }
 
     /** Essais : alerte tous les ennemis. */
@@ -1358,7 +1128,7 @@ final class LevelScene {
     }
 
     Shot shoot(Vector3f origin, Vector3f dir, int damage, float range) {
-        noise(origin);
+        // le tir du joueur n'est pas une source de bruit dans le jeu ($58D18 : morts, objets detruits, coups)
         Vector3f d = new Vector3f(dir.x, 0, dir.z);
         if (d.lengthSquared() < 1e-6f) {
             return new Shot("rien", 0, false);
@@ -1589,8 +1359,8 @@ final class LevelScene {
     }
 
     /**
-     * Fin de vol : images d'impact, et degats de zone si le projectile a un rayon (+0x28,
-     * $555F0) : ils baissent avec la distance (approximation lineaire de la formule du jeu).
+     * Fin de vol : images d'impact, et souffle si le projectile a un rayon (+0x28) : les
+     * degats de zone suivent la formule du jeu ($555F0, voir {@link #applyBlast}).
      */
     private void explode(Projectile p) {
         if (sounds != null && !p.silent) {
