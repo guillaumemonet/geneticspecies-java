@@ -1102,7 +1102,9 @@ final class LevelScene {
             return;
         }
         for (Pickup pk : new ArrayList<>(pickups)) {
-            boolean near = pk.center.distanceSquared(player) <= PICKUP_RADIUS * PICKUP_RADIUS;
+            // le jeu passe la case du joueur et ses 8 voisines ($5390E) : objet a une case au plus
+            boolean near = Math.abs(Math.floor(pk.center.x) - Math.floor(player.x)) <= 1
+                    && Math.abs(Math.floor(pk.center.z) - Math.floor(player.z)) <= 1;
             if (pk.dropped) {
                 pk.dropped = near;                         // repris seulement apres etre sorti
                 continue;

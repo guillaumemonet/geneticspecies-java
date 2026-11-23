@@ -246,9 +246,10 @@ final class PlayerMovement implements ActionListener {
     /**
      * Rayon du joueur : le jeu traite le joueur comme un point, tenu loin des murs par les
      * cases de marge (0x0800) ; la ou il n'y en a pas, la camera jME (plan proche a 0,05)
-     * finirait par voir au travers d'un mur colle. 0,2 case laisse les couloirs d'une case.
+     * finirait par voir au travers d'un mur colle : 0,1 case, le minimum, pour garder la
+     * meme liberte de mouvement que le point du jeu.
      */
-    static final float RADIUS = 0.2f;
+    static final float RADIUS = 0.1f;
 
     private boolean walkable(float x, float z) {
         return cellOk(x, z) && cellOk(x + RADIUS, z) && cellOk(x - RADIUS, z)
