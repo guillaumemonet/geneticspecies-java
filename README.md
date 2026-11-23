@@ -55,14 +55,6 @@ F : vol libre sans collisions (exploration). Page suivante / précédente : chan
 Échap pour quitter.
 Niveaux présents : 01, 02, 03, 05, 06, 07, 11, 12, 19, 21, 22, 24, 25, 29, 31, 33, 34, 38, 39.
 
-### Carte graphique
-
-Au démarrage, le moteur affiche la carte graphique utilisée. Sur un portable à double
-carte, Windows donne la puce **intégrée** à `java.exe`, car le programme ne peut pas
-choisir sa carte lui-même. Le moteur le signale alors en rouge à l'écran. Correctif :
-Paramètres Windows → Système → Affichage → Graphiques → ajouter `java.exe` et
-`javaw.exe` → « Hautes performances ».
-
 ## Modules
 
 | Module    | Rôle |
@@ -177,7 +169,9 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] État des niveaux revisités : portes, objets détruits ou ramassés, murs changés, scripts (dont ceux de l'étape)
 - [x] Sauvegarde : points de contrôle des scripts (action 23), F5 / F9 ; fichier dans le dossier de l'utilisateur (`~/.genetic-species-java/partie.properties`)
 - [x] Sons des projectiles (tables 0x800-0x805 de `Explode`)
-- [x] Interface à la police d'origine (Winsiz, entrées 6 et 7) : santé, munitions, icônes des objets portés
+- [x] Interface à la police d'origine (Winsiz, entrées 6 et 7), comme sur les captures du manuel : munitions en bas à gauche, santé en barre le long du bord gauche, icônes des objets portés sur le bord droit
+- [x] Écran d'ascenseur : rectangles des niveaux de l'étape (entrées 0x00-0xFF des fichiers `StageNN`, $5BD38), destination choisie qui pulse ; la fin (`0xFE`) n'est proposée qu'au niveau 38 (choix : les données la proposent aussi dans les cabines de départ des niveaux 01 et 11)
+- [x] Objets explosifs (citernes…) : rayon et dégâts de zone de leur fiche (+0x28/+0x29), réactions en chaîne
 - [x] Ouverture du jeu comme le script de lancement : prologue, animation CDXL (HAM8 + son), titre ; jouée quand on lance sans numéro de niveau (`-Dgs.intro=false` pour la passer)
 - [x] Briefings d'étape (`Viewer`) et langue des textes : `-Dgs.langue=French` (ou German, Italian…, noms des fichiers `StageNN`)
 - [x] Sonde de transfert (B ou clic droit) : vol piloté, dégâts de résistance et d'énergie (en-tête +0x42/+0x44) ; une créature dont l'énergie (+0x5A) passe sous zéro est étourdie, et la sonde suivante prend son corps (arme, résistance, objets permis) en laissant l'ancien sur place

@@ -698,6 +698,20 @@ final class LevelScene {
         e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
     }
 
+    /**
+     * Passage en alerte : l'ennemi lance son cri (son d'evenement 1 de sa fiche, l'« appel »)
+     * une seule fois ; le tir, lui, joue le son de son projectile.
+     */
+    private void alert(EnemyActor e) {
+        if (e.alerted || !e.canAttack) {
+            return;
+        }
+        e.alerted = true;
+        if (sounds != null) {
+            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.ACTION, e.number), e.center);
+        }
+    }
+
     /** Vitesse d'errance, plus lente que la poursuite (valeur choisie, non lue dans le jeu). */
     static final float WANDER_SPEED = 1.2f;
 
@@ -880,7 +894,7 @@ final class LevelScene {
     private void noise(Vector3f where) {
         for (Target t : targets) {
             if (t instanceof EnemyActor e && e.alive() && e.center.distance(where) <= HEARING) {
-                e.alerted = true;
+                alert(e);
             }
         }
     }
@@ -1146,7 +1160,7 @@ final class LevelScene {
         }
         if (t instanceof EnemyActor e) {
             e.hitT = 0.25f;
-            e.alerted = e.canAttack;
+            alert(e);
         }
         if (t.hp <= 0) {
             destroy(t);
@@ -1173,6 +1187,7 @@ final class LevelScene {
         float period;
         float impactT = -1;
         int template;
+        boolean silent;
     }
 
     private final List<Projectile> projectiles = new ArrayList<>();
@@ -1244,6 +1259,8 @@ final class LevelScene {
 
     /** Vol, collisions et explosions des projectiles. */
     private void updateProjectiles(float tpf) {
+        projectiles.addAll(pendingProjectiles);
+        pendingProjectiles.clear();
         tpf = Math.min(tpf, 1f / 30f);       // le premier tour, gonfle par le chargement, ne saute pas le vol
         for (java.util.Iterator<Projectile> it = projectiles.iterator(); it.hasNext();) {
             Projectile p = it.next();
@@ -1299,7 +1316,7 @@ final class LevelScene {
      * $555F0) : ils baissent avec la distance (approximation lineaire de la formule du jeu).
      */
     private void explode(Projectile p) {
-        if (sounds != null) {
+        if (sounds != null && !p.silent) {
             ObjectFrames of = level.spritesFor(p.template);
             int k = level.spriteIndex(p.template);
             int s = of.sound(p.radius > 0 ? ObjectFrames.SoundEvent.DESTROY : ObjectFrames.SoundEvent.IMPACT, k);
@@ -1413,8 +1430,58 @@ final class LevelScene {
             }
             t.geometry.removeControl(SpriteAnim.class);
             t.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
+            blast(t);
         }
     }
+
+    /**
+     * Explosion d'un objet detruit dont la fiche a un rayon (+0x28 en cases) : degats de zone
+     * (+0x29, $555F0, qui peuvent faire sauter les objets voisins), et une boule de feu.
+     * L'image de l'explosion n'est pas designee par la fiche : on prend celle du baril
+     * explosif (objet 0, images de destruction), quand le niveau l'a.
+     */
+    private void blast(Target t) {
+        byte[] d = level.objects().descriptor(t.number);
+        if (d == null || (d[0x28] & 0xFF) == 0 || projectileNode == null) {
+            return;
+        }
+        Projectile p = new Projectile();
+        p.pos = new Vector3f(t.center.x, EYE_HEIGHT - 0.6f, t.center.z);
+        p.radius = d[0x28] & 0xFF;
+        p.areaDamage = d[0x29] & 0xFF;
+        p.damage = 0;
+        p.fromPlayer = true;
+        p.by = "explosion de l'objet " + Integer.toHexString(t.number);
+        p.period = 1f / DEATH_FPS;
+        p.impact = new ArrayList<>();
+        p.silent = true;
+        int first = BLAST_FIRST;
+        int last = BLAST_LAST;
+        try {
+            ObjectFrames.ObjectType barrel = level.objects().objectType(0);
+            if (barrel.destroyFirst() > 0 && barrel.destroyLast() >= barrel.destroyFirst()) {
+                first = barrel.destroyFirst();
+                last = barrel.destroyLast();
+            }
+        } catch (RuntimeException e) {
+            // pas de baril dans ce niveau : images par defaut
+        }
+        for (int f = first; f <= last; f++) {
+            p.impact.add(f);
+        }
+        Geometry g = billboard(projectileNode, first, p.pos.x, p.pos.z);
+        if (g == null) {
+            return;
+        }
+        p.pivot = g.getParent();
+        pendingProjectiles.add(p);
+        explode(p);
+    }
+
+    private static final int BLAST_FIRST = 0x06;
+    private static final int BLAST_LAST = 0x0F;
+    /** Projectiles et explosions crees pendant la mise a jour des projectiles. */
+    private final List<Projectile> pendingProjectiles = new ArrayList<>();
 
     // ---------------------------------------------------------------- scripts
 
@@ -1657,7 +1724,7 @@ final class LevelScene {
             boolean sees = dist <= SIGHT && lineOfSight(a.center, player)
                     && (a.alerted || a.facing.dot(dir) > 0.2f);   // devant lui, ou deja alerte
             if (sees) {
-                a.alerted = true;
+                alert(a);
             }
             a.moving = false;
             if (!a.alerted) {
@@ -1673,9 +1740,6 @@ final class LevelScene {
                 if (a.cooldown <= 0) {
                     a.cooldown = a.attackDelay;
                     a.shootT = 0.3f;
-                    if (sounds != null) {
-                        sounds.play(level.objects().sound(ObjectFrames.SoundEvent.ACTION, a.number), a.center);
-                    }
                     String by = "ennemi " + Integer.toHexString(a.number);
                     Vector3f from = new Vector3f(a.center.x, EYE_HEIGHT - 0.4f, a.center.z).addLocal(dir.mult(0.6f));
                     if (a.weapon == null || !launch(from, dir, a.weapon, false, by)) {
