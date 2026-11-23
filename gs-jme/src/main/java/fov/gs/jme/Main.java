@@ -98,6 +98,9 @@ public final class Main extends SimpleApplication {
     private float fpsT;
     private float fpsWorst;
     private BriefingPlayer briefing;
+    private ShadeFilter shadeFilter;
+    /** Premier parametre de la courbe d'assombrissement, que les scripts font varier. */
+    private int shadeStart;
     private LiftScreen liftScreen;
     private CdxlPlayer anim;
     /** Ouverture du jeu, comme le script « Genetics » : prologue, animation, titre (0 = finie). */
@@ -265,6 +268,11 @@ public final class Main extends SimpleApplication {
                 probe();
             }
         }, "Sonde");
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (pressed && liftMenu != null) {
+                moveLiftChoice(name.equals("Avancer") ? -1 : 1);
+            }
+        }, "Avancer", "Reculer");
         inputManager.addMapping("Sauver", new KeyTrigger(KeyInput.KEY_F5));
         inputManager.addMapping("Reprendre", new KeyTrigger(KeyInput.KEY_F9));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
@@ -435,7 +443,8 @@ public final class Main extends SimpleApplication {
         if (!"off".equals(System.getProperty("gs.shade"))) {
             // assombrissement a la distance calcule comme le jeu (en-tete du niveau, $5E626)
             fpp = new FilterPostProcessor(assetManager);
-            fpp.addFilter(new ShadeFilter(lvl.map()));
+            shadeFilter = new ShadeFilter(lvl.map());
+            fpp.addFilter(shadeFilter);
             viewPort.addProcessor(fpp);
         }
         List<LevelMap.Start> arrivals = lvl.map().arrivals();
@@ -485,6 +494,7 @@ public final class Main extends SimpleApplication {
             startBriefing(stageDigit);
         }
         lastStage = stageDigit;
+        shadeStart = lvl.map().shadeStart();
         loadScripts(lvl);
         GameSave.LevelMemory m = memory.get(lvl.number());
         if (m != null) {
@@ -526,36 +536,54 @@ public final class Main extends SimpleApplication {
             return;
         }
         if (liftMenu == null || liftMenuLift != lift) {
-            List<StageFile.Destination> all = stage.destinations(Integer.parseInt(level.number(), 16), lift);
-            List<StageFile.Destination> others = new ArrayList<>();
-            for (StageFile.Destination d : all) {
-                if (!(d.levelName().equals(level.number()) && d.arrival() == lift)) {
-                    others.add(d);
-                }
-            }
+            // liste de la cabine, etage courant compris : on part de l'etage courant ($5BBAE)
+            List<StageFile.Destination> others = new ArrayList<>(
+                    stage.destinations(Integer.parseInt(level.number(), 16), lift));
                 // choix de ma part : la fin (0xFE) n'est proposee que depuis la derniere etape ;
             // les cabines d'arrivee des niveaux 01 et 11 la proposent aussi dans les donnees
             if (!level.number().equals("38")) {
                 others.removeIf(StageFile.Destination::isEnd);
             }
-            if (others.isEmpty()) {
+            if (others.size() < 2) {
                 return;
             }
             liftMenu = others;
             liftMenuLift = lift;
             liftChoice = 0;
+            for (int i = 0; i < others.size(); i++) {
+                if (others.get(i).levelName().equals(level.number()) && others.get(i).arrival() == lift) {
+                    liftChoice = i;
+                }
+            }
         } else {
-            liftChoice = (liftChoice + 1) % liftMenu.size();
+            closeLiftMenu();                           // Espace a nouveau : on quitte l'ecran
+            return;
         }
         StageFile.Destination d = liftMenu.get(liftChoice);
-        liftText.setText("Ascenseur " + lift + " -> " + (d.isEnd() ? "fin de la partie"
-                : "niveau " + d.levelName() + ", ascenseur " + d.arrival())
-                + "   [Espace : destination suivante, Entree : partir]");
+        showLiftChoice();
+    }
+
+    /** Ecran d'ascenseur sur la destination choisie ; haut / bas changent d'etage. */
+    private void showLiftChoice() {
+        StageFile.Destination d = liftMenu.get(liftChoice);
+        liftText.setText((d.isEnd() ? "fin de la partie"
+                : "niveau " + d.levelName() + (d.levelName().equals(level.number()) ? " (ici)" : ""))
+                + "   [haut / bas : etage, Entree : partir, Espace : quitter]");
         if (liftScreen == null) {
             liftScreen = new LiftScreen(assetManager, cam.getWidth(), cam.getHeight());
             guiNode.attachChild(liftScreen.node());
         }
-        liftScreen.show(stage, Integer.parseInt(level.number(), 16), liftMenu, liftChoice, hudView);
+        liftScreen.show(stage, d.level());
+    }
+
+    /** Haut (-1) ou bas (+1) dans la liste de la cabine ($5BC66). */
+    private void moveLiftChoice(int step) {
+        int next = liftChoice + step;
+        if (liftMenu == null || next < 0 || next >= liftMenu.size()) {
+            return;
+        }
+        liftChoice = next;
+        showLiftChoice();
     }
 
     private void playerHit(int damage, String by) {
@@ -726,6 +754,10 @@ public final class Main extends SimpleApplication {
             return;
         }
         StageFile.Destination d = liftMenu.get(liftChoice);
+        if (d.levelName().equals(level.number()) && d.arrival() == liftMenuLift) {
+            closeLiftMenu();                           // meme etage : on reste ($5BCE4)
+            return;
+        }
         if (d.isEnd()) {
             startOutro();
             return;
@@ -1120,6 +1152,20 @@ public final class Main extends SimpleApplication {
         }
     }
 
+    /** Objet d'inventaire 30 : capsule bioshifter, qui sauvegarde la partie quand on la choisit. */
+    private static final int BIOSHIFTER_POD = 30;
+
+    /** Message n du fichier d'etape (dans la langue choisie). */
+    private void showStageMessage(int n) {
+        String text = stage == null ? null : stage.message(n);
+        if (text != null && !text.isEmpty()) {
+            messageText.setText(text);
+            messageT = 4f;
+            messageShownAt = clock;
+            System.out.println("Message " + n + " : " + text.replace('\n', ' '));
+        }
+    }
+
     private void showMessage(String text) {
         messageText.setText(text);
         messageT = 3f;
@@ -1350,12 +1396,45 @@ public final class Main extends SimpleApplication {
 
         @Override
         public void triggerObject(int cell) {
-            unsupported(11, cell, 0);
+            scene.animateObject(cell, true);
+        }
+
+        @Override
+        public void animateObject(int cell, boolean run) {
+            scene.animateObject(cell, run);
+        }
+
+        @Override
+        public int shadeStart() {
+            return shadeStart;
+        }
+
+        @Override
+        public void setShadeStart(int d0) {
+            if (d0 == shadeStart) {
+                return;
+            }
+            shadeStart = d0;
+            if (shadeFilter != null) {
+                shadeFilter.setLevels(level.map().shadeLevels(d0));
+            }
         }
 
         @Override
         public int ticks() {
             return ticks;
+        }
+
+        @Override
+        public void playSound(int sound) {
+            scene.playSound(sound, cam.getLocation());
+        }
+
+        @Override
+        public void cdTrack(int track) {
+            if (reportedActions.add(1000 + track)) {
+                System.out.println("Script : piste " + track + " du CD audio (musique absente de la publication)");
+            }
         }
 
         @Override
@@ -1384,6 +1463,17 @@ public final class Main extends SimpleApplication {
     /** Choisit l'emplacement : 0 = arme du corps, 1 a 3 = objets ramasses. */
     private void select(int slot) {
         if (slot > inventory.size()) {
+            return;
+        }
+        if (slot > 0 && inventory.get(slot - 1) - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT == BIOSHIFTER_POD) {
+            // capsule bioshifter : « select to save your position » (messages 97 a 99)
+            inventory.remove(slot - 1);
+            showStageMessage(98);
+            saveGame("capsule bioshifter");
+            showStageMessage(99);
+            selected = 0;
+            equip();
+            updateHealth();
             return;
         }
         selected = slot;
@@ -1485,7 +1575,9 @@ public final class Main extends SimpleApplication {
             flyProbe(Math.min(tpf, 1f / 30f));
             scene.update(bodyPos, tpf);
         } else {
-            movement.update(tpf);
+            if (liftMenu == null) {
+                movement.update(tpf);
+            }
             scene.update(cam.getLocation(), tpf);
         }
         if (weaponView != null) {

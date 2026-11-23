@@ -49,6 +49,11 @@ class LevelScriptTest {
         @Override public void startAmbient(int cell, int sound) { }
         @Override public void stopAmbient(int cell) { }
         @Override public void checkpoint() { }
+        @Override public int shadeStart() { return 0; }
+        @Override public void setShadeStart(int d0) { }
+        @Override public void animateObject(int cell, boolean run) { }
+        @Override public void playSound(int sound) { }
+        @Override public void cdTrack(int track) { }
         @Override public void triggerObject(int cell) { }
         @Override public int ticks() { return 1; }
         @Override public void unsupported(int code, int a, int b) { }

@@ -114,6 +114,27 @@ public final class StageFile {
         return new int[] {Bytes.u16(data, o + 2), Bytes.u16(data, o + 4), Bytes.u16(data, o + 6), Bytes.u16(data, o + 8)};
     }
 
+    /** Cages d'ascenseur de l'ecran d'ascenseur : x, y1, y2 (entrees 0x100 a 0x17F, $5BE20). */
+    public java.util.List<int[]> liftShafts() {
+        java.util.List<int[]> out = new ArrayList<>();
+        byte[] data = file.payload();
+        for (int e = 0x100; e < LIFTS && e < file.tableEntries(); e++) {
+            int o = file.pointer(e);
+            if (o != -1 && o + 6 <= data.length) {
+                out.add(new int[] {Bytes.u16(data, o), Bytes.u16(data, o + 2), Bytes.u16(data, o + 4)});
+            }
+        }
+        return out;
+    }
+
+    /** Messages fixes (entree 0x593 + n) : fiche de l'objet n (0-31). */
+    public static final int MSG_ITEM = 0;
+    /** Fiche de la creature du corps n (1 = 0x900) : message 32 + n. */
+    public static final int MSG_CREATURE = 32;
+    /** « you picked up » l'objet n : 49 + 2 n ; « this unit cannot handle » : 50 + 2 n. */
+    public static final int MSG_PICKED = 49;
+    public static final int MSG_ACCESS_GRANTED = 137;
+
     private static final int SCRIPTS = 0x582;
     private static final int MESSAGES = 0x593;
 

@@ -90,6 +90,20 @@ public final class LevelScript {
         /** Ticks de 50 Hz ecoules depuis l'image precedente. */
         int ticks();
 
+        /** Actions 25 et 26 ($51FF0, $52014) : premier parametre de la courbe d'assombrissement. */
+        int shadeStart();
+
+        void setShadeStart(int d0);
+
+        /** Actions 10 et 11 : arreter ou lancer l'animation de l'objet de la case. */
+        void animateObject(int cell, boolean run);
+
+        /** Action 18 ($51DA0) : joue le son n de la banque du niveau. */
+        void playSound(int sound);
+
+        /** Action 20 ($52188) : piste n du CD audio (musique absente de la publication). */
+        void cdTrack(int track);
+
         /** Point de controle : le jeu sauvegarde la partie (action 23, $51E84). */
         void checkpoint();
 
@@ -381,8 +395,13 @@ public final class LevelScript {
             case 24 -> w.commandBody(a, b);
             case 21 -> w.startAmbient(a, b & 0xFF);
             case 23 -> w.checkpoint();
+            case 18 -> w.playSound(b & 0xFF);
+            case 20 -> w.cdTrack(b);
             case 22 -> w.stopAmbient(a);
-            case 11 -> w.triggerObject(a);
+            case 11 -> w.animateObject(a, true);
+            case 10 -> w.animateObject(a, false);
+            case 25 -> w.setShadeStart(Bytes.s32(r, pc * 8 + 4));
+            case 26 -> w.setShadeStart(w.shadeStart() + Bytes.s32(r, pc * 8 + 4) * w.ticks());
             case 12 -> w.setWallStrip(a, byteAt(pc, 7));
             case 13 -> w.damagePlayer(b);
             case 14 -> putWord(block, 4, b);

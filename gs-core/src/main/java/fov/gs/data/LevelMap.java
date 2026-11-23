@@ -354,8 +354,17 @@ public final class LevelMap {
      * couleur par (1 - L/255).
      */
     public int[] shadeLevels() {
+        return shadeLevels(Bytes.s32(data, pointer(HEADER) + 0x18));
+    }
+
+    /** Premier parametre de la courbe (en-tete +0x18) ; les scripts le changent (actions 25 et 26, $51FF0). */
+    public int shadeStart() {
+        return Bytes.s32(data, pointer(HEADER) + 0x18);
+    }
+
+    /** Courbe d'assombrissement avec un premier parametre {@code d0} donne (lumieres d'un script). */
+    public int[] shadeLevels(int d0) {
         int h = pointer(HEADER);
-        int d0 = Bytes.s32(data, h + 0x18);
         int d1 = Bytes.s32(data, h + 0x1C);
         int d2 = (short) Bytes.u16(data, h + 0x20);        // ext.l
         if (d0 < 0) {
