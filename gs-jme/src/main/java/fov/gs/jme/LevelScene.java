@@ -2061,7 +2061,7 @@ final class LevelScene {
      */
     private boolean addPanel(Node node, LevelMap.Placement p) {
         if (!p.panelAlongX() && !p.panelAlongZ()) {
-            return false;
+            return addBox(node, p);
         }
         Material m = spriteMaterial(p.type());
         if (m == null) {
@@ -2102,6 +2102,40 @@ final class LevelScene {
         } else {
             animate(g, ot);
         }
+        return true;
+    }
+
+    /**
+     * Panneau sans axe (deux premiers octets des parametres nuls) : un bloc qui remplit sa
+     * case, l'image sur ses quatre faces. Au niveau 01, les caissons d1f en (102, 30 a 36)
+     * alternent avec des piliers de mur d'une case ; au niveau 02, les consoles d04.
+     */
+    private boolean addBox(Node node, LevelMap.Placement p) {
+        Material m = spriteMaterial(p.type());
+        if (m == null) {
+            return false;
+        }
+        float[] wh = spriteSizes.get(p.type());
+        int n = Math.max(1, p.panelWidth());
+        float uMax = Math.min(1f, n / wh[0]);
+        float x0 = p.column();
+        float z0 = p.row();
+        Vector3f up = new Vector3f(0, wh[1], 0);
+        MeshBuilder mb = new MeshBuilder();
+        Vector3f[][] faces = {
+            {new Vector3f(x0 + n, 0, z0), new Vector3f(x0, 0, z0)},             // nord
+            {new Vector3f(x0, 0, z0 + n), new Vector3f(x0 + n, 0, z0 + n)},     // sud
+            {new Vector3f(x0, 0, z0), new Vector3f(x0, 0, z0 + n)},             // ouest
+            {new Vector3f(x0 + n, 0, z0 + n), new Vector3f(x0 + n, 0, z0)},     // est
+        };
+        for (Vector3f[] f : faces) {
+            mb.quad(f[0], f[1], f[1].add(up), f[0].add(up), 0, 0, uMax, 0, uMax, 1, 0, 1);
+        }
+        Geometry g = new Geometry("bloc" + Integer.toHexString(p.type()), mb.build());
+        g.setMaterial(m);
+        g.setQueueBucket(RenderQueue.Bucket.Transparent);
+        node.attachChild(g);
+        animate(g, level.objects().objectType(p.type()));
         return true;
     }
 
