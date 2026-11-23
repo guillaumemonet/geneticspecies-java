@@ -641,11 +641,24 @@ final class LevelScene {
         a.damage = dmg > 0 && dmg < 200 ? dmg : 10;
         a.facing = facing;
         a.pivot = g.getParent();
+        byte[] raw = et.raw();
+        a.maxHp = et.strength();
+        a.courage = et.word(0x38);
+        a.walk = et.word(0x3A);
+        a.run = et.word(0x3C);
+        a.firePeriod = et.word(0x4A);
+        a.spread = et.word(0x50);
+        a.noise = raw[0x26] & 0xFF;
+        a.turnTicks = raw[0x64] & 0xFF;
+        a.hitDuration = raw[0x67] & 0xFF;
+        a.heading = EnemyBrain.angle(facing.x, facing.z);
         g.addControl(new EnemyControl(a));
         targets.add(a);
         if (weapons != null) {
             applyWeapon(a);
         }
+        brain.init(a);
+        brain.order(a, 0);
         return a;
     }
 
@@ -757,6 +770,49 @@ final class LevelScene {
         /** Pose imposee par un ordre (1 : touche, 2 : tir) avant d'attaquer, en secondes. */
         float poseT;
         int poseRow;
+
+        // ---- IA d'origine (EnemyBrain) : champs de la structure de l'acteur
+        /** Etat +0x36 et bits +0x24. */
+        int state;
+        int bits;
+        /** Cap +0x20 (0x600 par tour). */
+        int heading;
+        /** Cible du saut (+0x42/+0x44), cases du prochain noeud et de la destination (+0x54/+0x56). */
+        float tx;
+        float tz;
+        int nextCell;
+        int destCell;
+        int next;
+        /** Decompte de tir +0x4C, periode +0x4A, minuterie d'approche +0x52, de cri +0x5E. */
+        int fireT;
+        int firePeriod;
+        int approachT;
+        int shoutT;
+        /** Direction memorisee +0x60 (-1 : aucune). */
+        int memDir = -1;
+        /** Rotation : pas +0x62, duree +0x64, compteur +0x65. */
+        int turnStep;
+        int turnRest;
+        int turnTicks;
+        int turnCount;
+        /** Pose « touche » : compteur +0x66, duree +0x67. */
+        int hitCount;
+        int hitDuration;
+        /** Courage +0x38, vitesses +0x3A / +0x3C, dispersion +0x50, rayon de bruit +0x26. */
+        int courage;
+        int walk;
+        int run;
+        int spread;
+        int noise;
+        int maxHp;
+        /** Pose affichee (rangee 4 tir, 5 touche, 6 etourdi ; -1 : marche ou repos) et pas de marche. */
+        int pose = -1;
+        int walkStep;
+
+        /** Etourdi (etat 2) : son corps peut etre pris par la sonde. */
+        boolean stunned() {
+            return state == 2;
+        }
     }
 
     /**
@@ -766,7 +822,12 @@ final class LevelScene {
      * efface, bit 5 qui le garde dans cet etat), 4 et 5 attaque tout de suite, 1 et 2 pose
      * (touche, tir) puis attaque, 6 et 7 patrouille (ici : normal), 8 arrive (sans effet).
      */
-    static void command(EnemyActor e, int order) {
+    void command(EnemyActor e, int order) {
+        brain.order(e, order);
+    }
+
+    /** Ancien modele d'ordres (avant le portage de l'IA), garde pour reference. */
+    static void commandLegacy(EnemyActor e, int order) {
         switch (order) {
             case 0, 6, 7, 12 -> {
                 e.canMove = true;
@@ -1052,17 +1113,9 @@ final class LevelScene {
                 // tout ramassage joue l'evenement d0=2 de l'objet ($53AA8 : gemmes et soins aussi)
                 sounds.play(level.objects().sound(ObjectFrames.SoundEvent.PICKUP, ot.number()), pk.center);
             }
+            // le jeu retire l'objet de la carte aussitot ($53AB0 : $55448 puis $532D0), sans animation
             pk.geometry.removeControl(SpriteAnim.class);
-            if (!item && ot.destroyFirst() > 0 && ot.destroyLast() >= ot.destroyFirst()) {
-                List<Integer> frames = new ArrayList<>();
-                for (int f = ot.destroyFirst(); f <= ot.destroyLast(); f++) {
-                    frames.add(f);
-                }
-                frames.add(-1);   // puis disparait
-                pk.geometry.addControl(new SpriteAnim(frames, framePeriod(ot.number(), 1f / DEATH_FPS), true, false));
-            } else {
-                pk.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
-            }
+            pk.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
         }
     }
 
@@ -1367,20 +1420,16 @@ final class LevelScene {
         if (!t.alive()) {
             return false;
         }
-        if (t instanceof EnemyActor e && energyAmount > 0) {
-            e.energy -= energyAmount;
-            if (e.energy < 0 && e.stunT <= 0) {
-                e.stunT = STUN_SECONDS;
+        if (t instanceof EnemyActor e) {
+            brain.hit(e, amount, Math.max(0, energyAmount));      // $579D0
+            if (e.stunned()) {
                 System.out.println("Ennemi " + Integer.toHexString(e.number) + " etourdi");
             }
-        }
-        t.hp -= amount;
-        if (sounds != null) {
-            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.HIT, t.number), t.center);
-        }
-        if (t instanceof EnemyActor e) {
-            e.hitT = 0.25f;
-            alert(e);
+        } else {
+            t.hp -= amount;
+            if (sounds != null) {
+                sounds.play(level.objects().sound(ObjectFrames.SoundEvent.HIT, t.number), t.center);
+            }
         }
         if (t.hp <= 0) {
             destroy(t);
@@ -1618,7 +1667,7 @@ final class LevelScene {
                 } else {
                     t.geometry.removeControl(SpriteAnim.class);
                     t.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
-                    setSpriteFrame(t.geometry, t.destroyLast);
+                    setSpriteFrame(t.geometry, finalFrame(t));
                 }
             }
         }
@@ -1718,11 +1767,18 @@ final class LevelScene {
         if (sounds != null) {
             sounds.play(level.objects().sound(ObjectFrames.SoundEvent.DESTROY, t.number), t.center);
         }
+        int noiseRadius = t instanceof EnemyActor e ? e.noise : descriptorByte(t.number, 0x26);
+        if (noiseRadius > 0) {
+            brain.noise(t.center, noiseRadius);                     // $58D18
+        }
         if (!(t instanceof EnemyActor)) {
             List<Integer> frames = new ArrayList<>();
             for (int f = t.destroyFirst; f <= t.destroyLast; f++) {
                 frames.add(f);
             }
+            // fin de sequence ($55178) : l'image devient la derniere + 1 ; sans le bit 5 de
+            // +0x23, l'objet est retire de la carte ($553D0)
+            frames.add(finalFrame(t));
             t.geometry.removeControl(SpriteAnim.class);
             t.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
             // une image tous les +0x2C ticks ($55148)
@@ -2049,91 +2105,12 @@ final class LevelScene {
 
         @Override
         protected void controlUpdate(float tpf) {
-            if (enemiesFrozen) {
-                return;                                 // code « goldbeer » ($57A3A : rts)
-            }
-            if (a.hitT > 0) {
-                a.hitT -= tpf;
-            }
+            // le comportement est dans EnemyBrain (ticks de 1/50 s) ; ici, la mort et le tir affiches
             if (a.shootT > 0) {
                 a.shootT -= tpf;
             }
             if (!a.alive()) {
                 a.deadT += tpf;
-                return;
-            }
-            a.moving = false;
-            if (a.stunT > 0) {
-                a.stunT -= tpf;
-                if (a.stunT <= 0) {
-                    a.energy = Math.max(1, a.maxEnergy / 4);    // reprend ses esprits
-                }
-                return;
-            }
-            if (a.poseT > 0) {
-                a.poseT -= tpf;
-                return;
-            }
-            if (!a.canAttack) {
-                return;                                          // passif : ordre d'un script
-            }
-            Vector3f to = player.subtract(a.center);
-            to.y = 0;
-            float dist = to.length();
-            if (dist < 1e-3f) {
-                return;
-            }
-            Vector3f dir = to.divide(dist);
-            boolean sees = dist <= SIGHT && lineOfSight(a.center, player)
-                    && (a.alerted || a.facing.dot(dir) > 0.2f);   // devant lui, ou deja alerte
-            if (sees) {
-                alert(a);
-            }
-            a.moving = false;
-            if (!a.alerted) {
-                if (a.canMove) {
-                    wander(a, tpf);                              // erre de noeud en noeud
-                }
-                return;
-            }
-            a.facing = dir;
-            if (sees && dist <= a.attackRange) {
-                // attaque : immobile, face au joueur, tir a cadence fixe
-                a.cooldown -= tpf;
-                if (a.cooldown <= 0) {
-                    a.cooldown = a.attackDelay;
-                    a.shootT = 0.3f;
-                    String by = "ennemi " + Integer.toHexString(a.number);
-                    Vector3f from = new Vector3f(a.center.x, EYE_HEIGHT - 0.4f, a.center.z).addLocal(dir.mult(0.6f));
-                    if (a.weapon == null || !launch(from, dir, a.weapon, false, by)) {
-                        float chance = Math.max(0.2f, 1f - dist / 15f);
-                        if (playerHit != null && Math.random() < chance) {
-                            playerHit.hit(a.damage, by);
-                        }
-                    }
-                }
-                return;
-            }
-            if (dist > 1.2f && a.canMove) {
-                // a vue : droit sur le joueur ; sinon le chemin par les couloirs (champ de
-                // distances), en glissant le long des murs
-                Vector3f move = sees ? dir : pathDirection(a.center);
-                if (move == null) {
-                    move = dir;
-                }
-                a.facing = move.clone();
-                float step = ENEMY_SPEED * tpf;
-                float nx = a.center.x + move.x * step;
-                float nz = a.center.z + move.z * step;
-                if (enemyCanStand(nx + Math.signum(move.x) * 0.4f, a.center.z)) {
-                    a.center.x = nx;
-                }
-                if (enemyCanStand(a.center.x, nz + Math.signum(move.z) * 0.4f)) {
-                    a.center.z = nz;
-                }
-                a.pivot.setLocalTranslation(a.center.x, 0, a.center.z);
-                a.moving = true;
-                a.walkT += tpf;
             }
         }
 
@@ -2155,21 +2132,9 @@ final class LevelScene {
                 float front = a.facing.dot(c);
                 int col = Math.floorMod(Math.round(FastMath.atan2(side, front) / FastMath.QUARTER_PI),
                         ObjectFrames.DIRECTIONS);
-                // rangee : 5 touche, 6 tir, 0-4 marche (en boucle), 0 au repos
-                int row;
-                if (a.stunT > 0) {
-                    row = 5;                                 // etourdi : pose « touche »
-                } else if (a.poseT > 0) {
-                    row = a.poseRow;
-                } else if (a.hitT > 0) {
-                    row = 5;
-                } else if (a.shootT > 0) {
-                    row = 6;
-                } else if (a.moving) {
-                    row = (int) (a.walkT * WALK_FPS) % 5;
-                } else {
-                    row = 0;
-                }
+                // rangee (bits 3-5 de l'image) : 0-3 pas de marche (avance a chaque case,
+                // $57E08), 4 tir (0x20), 5 touche (0x28), 6 etourdi (0x30)
+                int row = a.pose >= 0 ? a.pose : a.walkStep;
                 frame = a.number + row * ObjectFrames.DIRECTIONS + col;
             }
             setSpriteFrame((Geometry) spatial, frame);
@@ -2414,8 +2379,119 @@ final class LevelScene {
      * Fermeture automatique : une porte ouverte depuis {@link #DOOR_OPEN_SECONDS} se
      * referme si le joueur n'est pas dans sa zone (cases et voisines).
      */
+    /** Temps accumule pour les ticks de l'IA (1/50 s, boucle $57A32 appelee par $54B18). */
+    private float aiClock;
+
+    private void tickEnemies(float tpf) {
+        if (enemiesFrozen || level.map().nodeCount() == 0) {
+            return;                                    // $57A32 : pas de graphe, pas d'IA
+        }
+        aiClock = Math.min(aiClock + tpf, 0.1f);
+        List<EnemyActor> alive = new ArrayList<>();
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive()) {
+                alive.add(e);
+            }
+        }
+        brain.setListeners(alive);
+        while (aiClock >= 1f / TICKS_PER_SECOND) {
+            aiClock -= 1f / TICKS_PER_SECOND;
+            for (EnemyActor e : alive) {
+                if (e.alive()) {
+                    brain.tick(e);
+                    if (e.moving) {
+                        e.walkT += 1f / TICKS_PER_SECOND;
+                    }
+                }
+            }
+        }
+        for (EnemyActor e : alive) {
+            e.pivot.setLocalTranslation(e.center.x, 0, e.center.z);
+            e.facing = EnemyBrain.direction(e.heading);
+        }
+    }
+
+    /** Image laissee apres la destruction : derniere + 1 si l'objet reste (bit 5 de +0x23), sinon rien. */
+    private int finalFrame(Target t) {
+        if ((descriptorByte(t.number, 0x23) & 0x20) == 0) {
+            return -1;
+        }
+        int f = t.destroyLast + 1;
+        ObjectFrames of = level.spritesFor(f);
+        return of.visible(level.spriteIndex(f)) ? f : -1;
+    }
+
+        private int descriptorByte(int number, int offset) {
+        try {
+            byte[] d = level.objects().descriptor(number);
+            return d == null ? 0 : d[offset] & 0xFF;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** IA d'origine des ennemis. */
+    private final EnemyBrain brain = new EnemyBrain(new EnemyBrain.World() {
+        @Override
+        public LevelMap map() {
+            return level.map();
+        }
+
+        @Override
+        public Vector3f player() {
+            return player;
+        }
+
+        @Override
+        public boolean walkable(int x, int z) {
+            return isWalkable(x, z);
+        }
+
+        @Override
+        public boolean lineOfSight(Vector3f a, Vector3f b) {
+            return LevelScene.this.lineOfSight(a, b);
+        }
+
+        @Override
+        public boolean fire(EnemyActor a, Vector3f dir) {
+            if (a.weapon == null) {
+                return false;
+            }
+            String by = "ennemi " + Integer.toHexString(a.number);
+            Vector3f from = new Vector3f(a.center.x, EYE_HEIGHT - 0.4f, a.center.z).addLocal(dir.mult(0.6f));
+            a.shootT = 0.3f;
+            return launch(from, dir, a.weapon, false, by);
+        }
+
+        @Override
+        public void sound(EnemyActor a, ObjectFrames.SoundEvent event) {
+            if (sounds != null) {
+                sounds.play(level.objects().sound(event, a.number), a.center);
+            }
+        }
+
+        @Override
+        public boolean openDoorAt(int cell) {
+            Door d = doorAt(cell);
+            if (d == null || d.locked) {
+                return false;
+            }
+            if (d.open() && sounds != null) {
+                sounds.play(d.openSound, d.center);
+            }
+            return true;
+        }
+
+        @Override
+        public void kill(EnemyActor a) {
+            a.hp = 0;
+            destroy(a);
+        }
+    });
+
     void update(Vector3f playerPos, float tpf) {
         player.set(playerPos.x, 0, playerPos.z);
+        tickEnemies(tpf);
         updateProjectiles(tpf);
         updateBlasts(tpf);
         int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
