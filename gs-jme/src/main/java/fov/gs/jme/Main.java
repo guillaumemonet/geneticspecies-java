@@ -97,6 +97,17 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    // sonde de transfert (« bioshifter ») : vol pilote, puis prise du corps d'une creature etourdie
+    private boolean probing;
+    private float probeT;
+    private float probeRecharge;
+    private final Vector3f bodyPos = new Vector3f();
+    private final Quaternion bodyRot = new Quaternion();
+    /** Vitesse de la sonde en cases par seconde, et duree maximale (150 ticks, $50C3E). */
+    private static final float PROBE_SPEED = 8f;
+    private static final float PROBE_SECONDS = 3f;
+    /** Essais : -Dgs.probe=N lance N sondes de suite. */
+    private int probesLeft = Integer.getInteger("gs.probe", 0);
     /** Etats des niveaux quittes, et des scripts d'etape (communs aux niveaux d'une dizaine). */
     private final java.util.Map<String, GameSave.LevelMemory> memory = new java.util.HashMap<>();
     private final java.util.Map<String, byte[]> stageMemory = new java.util.HashMap<>();
@@ -231,6 +242,13 @@ public final class Main extends SimpleApplication {
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
         inputManager.addMapping("NiveauPrecedent", new KeyTrigger(KeyInput.KEY_PGUP));
         inputManager.addMapping("Partir", new KeyTrigger(KeyInput.KEY_RETURN));
+        inputManager.addMapping("Sonde", new KeyTrigger(KeyInput.KEY_B), new com.jme3.input.controls.MouseButtonTrigger(
+                com.jme3.input.MouseInput.BUTTON_RIGHT));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (pressed && outro == null) {
+                probe();
+            }
+        }, "Sonde");
         inputManager.addMapping("Sauver", new KeyTrigger(KeyInput.KEY_F5));
         inputManager.addMapping("Reprendre", new KeyTrigger(KeyInput.KEY_F9));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
@@ -319,6 +337,14 @@ public final class Main extends SimpleApplication {
         }
         if (Boolean.getBoolean("gs.use")) {
             System.out.println("Interrupteur actionne au depart : " + scene.useSwitchNear(cam.getLocation(), SWITCH_REACH));
+        }
+        if (Boolean.getBoolean("gs.takeover")) {
+            LevelScene.EnemyActor e = scene.enemyNear(cam.getLocation(), 40f);
+            if (e != null) {
+                bodyPos.set(cam.getLocation());
+                e.stunT = LevelScene.STUN_SECONDS;
+                takeOver(e);
+            }
         }
         if (Boolean.getBoolean("gs.load")) {
             loadGame();
@@ -713,6 +739,116 @@ public final class Main extends SimpleApplication {
         } catch (IOException | RuntimeException e) {
             System.err.println("Nouvelle partie impossible : " + e.getMessage());
         }
+    }
+
+    /**
+     * Lance la sonde ($50B20) : la vue la suit, elle avance seule et se dirige a la souris ;
+     * la touche la rappelle. Recharge entre deux sondes : en-tete +0x46 (ticks).
+     */
+    private void probe() {
+        if (probing) {
+            endProbe(null);
+            return;
+        }
+        if (respawnT >= 0 || probeRecharge > 0) {
+            return;
+        }
+        probing = true;
+        probeT = 0;
+        bodyPos.set(cam.getLocation());
+        bodyRot.set(cam.getRotation());
+        showMessage("sonde");
+        System.out.println("Sonde lancee");
+    }
+
+    private void flyProbe(float tpf) {
+        probeT += tpf;
+        Vector3f dir = cam.getDirection().clone();
+        dir.y = 0;
+        if (dir.lengthSquared() > 1e-6f) {
+            dir.normalizeLocal();
+        }
+        Vector3f next = cam.getLocation().add(dir.mult(PROBE_SPEED * tpf));
+        int cx = (int) Math.floor(next.x);
+        int cz = (int) Math.floor(next.z);
+        LevelScene.EnemyActor hit = scene.enemyNear(next, 0.7f);
+        if (hit != null) {
+            endProbe(hit);
+            return;
+        }
+        if (scene.blocksProbe(cx, cz) || probeT >= PROBE_SECONDS) {
+            System.out.printf(Locale.ROOT, "Sonde arretee en (%.1f, %.1f) apres %.2f s%n", next.x, next.z, probeT);
+            endProbe(null);
+            return;
+        }
+        cam.setLocation(next);
+    }
+
+    /**
+     * Fin de vol ($50C54) : si la creature touchee est etourdie (etat 2), le joueur prend son
+     * corps ; sinon elle subit les degats de la sonde (en-tete +0x42 / +0x44). La sonde coute
+     * au joueur une part de sa sante ($50C8E).
+     */
+    private void endProbe(LevelScene.EnemyActor target) {
+        probing = false;
+        probeRecharge = level.map().probeRecharge() / 50f;
+        cam.setLocation(bodyPos);
+        cam.setRotation(bodyRot);
+        if (target != null) {
+            if (target.stunT > 0) {
+                takeOver(target);
+            } else {
+                scene.damage(target, level.map().probeDamage(), level.map().probeEnergyDamage());
+                System.out.printf(Locale.ROOT, "Sonde : ennemi %x touche, energie %d%n", target.number, target.energy);
+            }
+        }
+        int cost = Math.round(64f * health / Math.max(1, maxHealth));
+        health = Math.max(1, health - cost);
+        updateHealth();
+    }
+
+    /**
+     * Prise de corps ($50CE8) : le joueur et la creature echangent leurs fiches. Le joueur se
+     * retrouve a sa place, dans son corps (resistance = force x multiplicateur du niveau,
+     * dommages subis conserves, arme +0x4E, objets permis +0x32) ; son ancien corps reste
+     * sur place, etourdi, et garde l'identifiant de la creature pour les scripts.
+     */
+    private void takeOver(LevelScene.EnemyActor e) {
+        int toughness = Math.max(1, level.map().playerToughness());
+        int oldType = 0x900 + (body - 1) * 0x40;
+        int oldDamage = (maxHealth - health) / toughness;
+        Vector3f facing = cam.getDirection().clone();
+        facing.y = 0;
+        facing.normalizeLocal();
+        Vector3f newPos = new Vector3f(e.center.x, LevelScene.EYE_HEIGHT, e.center.z);
+        fov.gs.data.ObjectFrames.EnemyType et = level.objects().enemyType(e.number);
+        int carried = Math.max(0, et.strength() - e.hp) * toughness;
+        scene.removeEnemy(e);
+        LevelScene.EnemyActor shell = scene.addEnemy(oldType, bodyPos.x, bodyPos.z, facing.negate(), e.startCell);
+        if (shell != null) {
+            shell.hp = Math.max(1, shell.hp - oldDamage);
+            shell.stunT = LevelScene.STUN_SECONDS;
+            shell.energy = -1;
+        }
+        body = (e.number - 0x900) / 0x40 + 1;
+        bodyWeapon = et.word(0x4E);
+        bodyItems = (long) et.word(0x32) << 16 | et.word(0x34);
+        maxHealth = Math.max(1, et.strength() * toughness);
+        health = Math.max(0x30, maxHealth - carried);
+        cam.setLocation(newPos);
+        // le jeu retourne la vue ($50D64) : on regarde vers l'ancien corps
+        Vector3f back = bodyPos.subtract(newPos);
+        back.y = 0;
+        if (back.lengthSquared() > 1e-6f) {
+            cam.lookAtDirection(back.normalizeLocal(), Vector3f.UNIT_Y);
+        }
+        selected = 0;
+        equip();
+        updateHealth();
+        showMessage("transfert : nouveau corps");
+        System.out.printf(Locale.ROOT, "Transfert : corps %x (n. %d), arme %d, sante %d/%d ; ancien corps %x %s en (%.1f, %.1f)%n",
+                e.number, body, bodyWeapon, health, maxHealth, oldType, shell != null ? "laisse" : "absent",
+                bodyPos.x, bodyPos.z);
     }
 
     /** Garde l'etat du niveau courant (portes, objets detruits ou ramasses, murs, script). */
@@ -1150,8 +1286,19 @@ public final class Main extends SimpleApplication {
             }
             return;
         }
-        movement.update(tpf);
-        scene.update(cam.getLocation(), tpf);
+        if (probeRecharge > 0) {
+            probeRecharge -= tpf;
+        } else if (probesLeft > 0 && !probing) {
+            probesLeft--;
+            probe();
+        }
+        if (probing) {
+            flyProbe(Math.min(tpf, 1f / 30f));
+            scene.update(bodyPos, tpf);
+        } else {
+            movement.update(tpf);
+            scene.update(cam.getLocation(), tpf);
+        }
         if (weaponView != null) {
             weaponView.update(tpf);
         }
