@@ -170,7 +170,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Sauvegarde : points de contrôle des scripts (action 23), F5 / F9 ; fichier dans le dossier de l'utilisateur (`~/.genetic-species-java/partie.properties`)
 - [x] Sons des projectiles (tables 0x800-0x805 de `Explode`)
 - [x] Interface à la police d'origine (Winsiz, entrées 6 et 7), comme sur les captures du manuel : munitions en bas à gauche, santé en barre le long du bord gauche, icônes des objets portés sur le bord droit
-- [x] Écran d'ascenseur : rectangles des niveaux de l'étape (entrées 0x00-0xFF des fichiers `StageNN`, $5BD38), destination choisie qui pulse ; la fin (`0xFE`) n'est proposée qu'au niveau 38 (choix : les données la proposent aussi dans les cabines de départ des niveaux 01 et 11)
+- [x] Écran d'ascenseur comme le jeu ($5BBF0) : la vue est assombrie sur les rectangles des niveaux de l'étape et sur les cages qui les relient (entrées 0x00-0x17F des fichiers `StageNN`), l'étage choisi pulse ; haut / bas, Entrée. La fin (`0xFE`) n'est proposée qu'au niveau 38 : choix de ma part, l'original la propose aussi dans les cabines de départ des niveaux 01 et 11
+- [x] Scripts : sons (action 18), éclairage du niveau (actions 25 et 26, courbe d'assombrissement), animations d'objets (actions 10 et 11) ; capsule bioshifter = sauvegarde (messages 98 et 99). Les pistes du CD audio (action 20) ne font pas partie de la publication
 - [x] Objets explosifs (citernes…) : rayon et dégâts de zone de leur fiche (+0x28/+0x29), réactions en chaîne
 - [x] Ouverture du jeu comme le script de lancement : prologue, animation CDXL (HAM8 + son), titre ; jouée quand on lance sans numéro de niveau (`-Dgs.intro=false` pour la passer)
 - [x] Briefings d'étape (`Viewer`) et langue des textes : `-Dgs.langue=French` (ou German, Italian…, noms des fichiers `StageNN`)

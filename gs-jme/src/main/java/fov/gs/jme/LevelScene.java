@@ -444,6 +444,7 @@ final class LevelScene {
                 continue;
             }
             animate(g, ot);
+            placed.put(p.row() * LevelMap.WIDTH + p.column(), new Placed(g, ot));
             if (ot.pickup()) {
                 Pickup pk = new Pickup();
                 pk.geometry = g;
@@ -483,6 +484,36 @@ final class LevelScene {
     }
 
     private Node sceneNode;
+
+    /** Objet pose sur une case (pour les animations commandees par les scripts). */
+    private record Placed(Geometry geometry, ObjectFrames.ObjectType type) {
+    }
+
+    private final Map<Integer, Placed> placed = new HashMap<>();
+
+    /**
+     * Actions 11 et 10 des scripts ($51BA8, $51B78) : lancer ou arreter l'animation de
+     * l'objet pose sur la case (machines, ecrans...). Faux s'il n'y a pas d'objet anime.
+     */
+    boolean animateObject(int cell, boolean run) {
+        Placed pl = placed.get(cell);
+        if (pl == null || !pl.type().hasIdleAnimation() || !(pl.geometry().getMesh() instanceof Quad)) {
+            return false;
+        }
+        ObjectFrames.ObjectType ot = pl.type();
+        pl.geometry().removeControl(SpriteAnim.class);
+        if (run) {
+            List<Integer> frames = new ArrayList<>();
+            for (int f = ot.idleFirst(); f <= ot.idleLast(); f++) {
+                frames.add(f);
+            }
+            float period = ot.loops() || ot.period() == 0 ? 1f / IDLE_FPS : Math.abs(ot.period()) / TICKS_PER_SECOND;
+            pl.geometry().addControl(new SpriteAnim(frames, period, !ot.loops(), false));
+        } else {
+            setSpriteFrame(pl.geometry(), ot.number());
+        }
+        return true;
+    }
     /** Ennemis dont le joueur a pris le corps : ils ne reviennent pas au retour dans le niveau. */
     private final java.util.Set<Integer> takenBodies = new java.util.HashSet<>();
 
@@ -1553,6 +1584,12 @@ final class LevelScene {
             }
         }
         return null;
+    }
+
+    void playSound(int sound, Vector3f where) {
+        if (sounds != null) {
+            sounds.play(sound, where);
+        }
     }
 
     void playDoorSound(Door d, boolean opening) {
