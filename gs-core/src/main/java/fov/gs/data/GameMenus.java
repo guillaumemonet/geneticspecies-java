@@ -179,6 +179,44 @@ public final class GameMenus {
         return out;
     }
 
+    /** Codes tapes dans « level code », a partir de $613A6, separes par 0xFF ($60CF0). */
+    private static final int CODES = 0x613A6;
+    private static final int CODES_END = 0x61620;
+
+    /**
+     * Codes reconnus par le jeu, dans l'ordre de ses tests ($600A2 et suivants) : 0 a 21
+     * codes de triche, 22 a 35 codes de niveau (etape 0 a 13, premier niveau de l'etape),
+     * 36 niveau 38, 37 etape F, puis d'autres codes de triche.
+     */
+    public List<String> codes() {
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        for (int i = CODES - CODE_BASE; i < CODES_END - CODE_BASE && i < code.length; i++) {
+            int c = code[i] & 0xFF;
+            if (c == 0xFF) {
+                out.add(sb.toString());
+                sb.setLength(0);
+            } else {
+                sb.append(StageFile.decode(c));
+            }
+        }
+        return out;
+    }
+
+    /** Numero (BCD) du niveau d'un code de niveau, ou -1 ($60286-$604D0 : etape | 1). */
+    public static int levelOfCode(int index) {
+        if (index >= 22 && index <= 35) {
+            return (index - 22) << 4 | 1;
+        }
+        if (index == 36) {
+            return 0x38;
+        }
+        if (index == 37) {
+            return 0xF1;
+        }
+        return -1;
+    }
+
     /** Noms des touches de l'Amiga (codes clavier bruts), dans l'ordre du jeu. */
     public List<String> keyNames() {
         return keyNames;

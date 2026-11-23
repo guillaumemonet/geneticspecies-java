@@ -279,8 +279,14 @@ public final class Main extends SimpleApplication {
 
         @Override
         public int input(fov.gs.data.GameMenus.Page page, String text) {
-            System.out.println("Saisie « " + text + " » (" + page.title() + ") : codes pas encore reproduits");
-            return -2;
+            int index = gameMenus.codes().indexOf(text);
+            if (index < 0) {
+                System.out.println("Code inconnu : « " + text + " »");
+                return -2;
+            }
+            menu.close();
+            applyCode(index, text);
+            return -1;
         }
 
         @Override
@@ -468,6 +474,101 @@ public final class Main extends SimpleApplication {
                 applySetting(k, prefs.get(k));
             }
         }
+    }
+
+    /** Codes de triche actifs. */
+    private boolean cheatAmmo;
+    private boolean cheatDamage;
+    private boolean cheatRapid;
+    private boolean cheatGod;
+
+    /**
+     * Code tape dans « level code » ($600A2 et suivants), repere par son rang dans la liste
+     * de l'executable : codes de niveau, et ceux des codes de triche que le moteur reproduit.
+     */
+    private void applyCode(int index, String text) {
+        int lv = fov.gs.data.GameMenus.levelOfCode(index);
+        if (lv >= 0) {
+            String name = String.format(Locale.ROOT, "%02X", lv);
+            if (!Files.exists(data.resolve("Level" + name + ".Map"))) {
+                System.out.println("Code de niveau « " + text + " » : niveau " + name + " absent de la publication");
+                return;
+            }
+            try {
+                System.out.println("Code de niveau « " + text + " » : niveau " + name);
+                showLevel(Level.load(data, name));
+            } catch (IOException e) {
+                System.err.println("Niveau " + name + " illisible : " + e.getMessage());
+            }
+            return;
+        }
+        String effect = switch (index) {
+            case 0 -> {                                   // munitions 0x7CFF pour toutes les armes
+                cheatAmmo = true;
+                for (int i = 0; i < 32; i++) {
+                    ammo.put(i, 0x7CFF);
+                }
+                yield "munitions";
+            }
+            case 1 -> {                                   // degats 0x3FFF
+                cheatDamage = true;
+                yield "degats maximaux";
+            }
+            case 2 -> {                                   // exec ColdReboot : le jeu redemarrait l'Amiga
+                stop();
+                yield "sortie";
+            }
+            case 8 -> {                                   // bits 4 et 2 de +0x25 du joueur effaces
+                cheatGod = true;
+                yield "ni tirs ni souffles ne touchent le joueur";
+            }
+            case 9 -> {                                   // delai de tir 3 ticks
+                cheatRapid = true;
+                yield "tir rapide";
+            }
+            case 10 -> {
+                scene.setEnemiesFrozen(true);
+                yield "ennemis figes";
+            }
+            case 11 -> {
+                scene.setEnemiesFrozen(false);
+                yield "ennemis relances";
+            }
+            case 13 -> {                                  // script du niveau efface
+                levelScript = null;
+                yield "script du niveau coupe";
+            }
+            case 14 -> {                                  // +0x32 du joueur : tous les objets permis
+                bodyItems = 0xFFFFFFFFL;
+                yield "tous les objets permis";
+            }
+            case 21 -> {                                  // +0x3C du joueur : course 0xA0
+                movement.setBodySpeeds(movementWalk(), 0xA0);
+                yield "course rapide";
+            }
+            default -> null;
+        };
+        System.out.println("Code « " + text + " » : " + (effect == null ? "reconnu, effet pas encore reproduit" : effect));
+        updateHealth();
+    }
+
+    /** Vitesse de marche (+0x3A) du corps incarne. */
+    private int movementWalk() {
+        try {
+            return level.objects().enemyType(0x900 + (body - 1) * 0x40).word(0x3A);
+        } catch (RuntimeException e) {
+            return PlayerMovement.REFERENCE_WALK;
+        }
+    }
+
+    /** Arme modifiee par les codes de triche (degats, cadence). */
+    private fov.gs.data.HandWeapons.Weapon cheated(fov.gs.data.HandWeapons.Weapon w) {
+        if (w == null || !cheatDamage && !cheatRapid) {
+            return w;
+        }
+        return new fov.gs.data.HandWeapons.Weapon(w.item(), cheatDamage ? 0x3FFF : w.damage(),
+                cheatRapid ? 3 : w.delay(), w.ammo(), w.magazine(), w.reload(), w.speed(), w.lifetime(),
+                w.energyDamage(), w.consumable(), w.unlimited());
     }
 
     /** « quit game » : nouvelle partie au premier niveau, etat remis a zero. */
@@ -867,7 +968,11 @@ public final class Main extends SimpleApplication {
                         d == null ? "-" : d.state() + (d.locked ? " verrouillee" : "") + " cases " + d.cells);
             }
         }
-        if (System.getProperty("gs.menu") != null) {
+        if (System.getProperty("gs.code") != null && gameMenus != null) {
+            String c = System.getProperty("gs.code");                // essais : code tape dans « level code »
+            applyCode(gameMenus.codes().indexOf(c), c);
+        }
+                if (System.getProperty("gs.menu") != null) {
             openMenu(Integer.getInteger("gs.menu", 0));      // essais : ecran de menu du jeu
         }
         if (Boolean.getBoolean("gs.liftmenu")) {
@@ -1258,6 +1363,9 @@ public final class Main extends SimpleApplication {
         if (respawnT >= 0) {
             return;
         }
+        if (cheatGod && !by.equals("script") && !by.startsWith("contact")) {
+            return;                                    // code « fullcircle »
+        }
         health = Math.max(0, health - damage);
         System.out.printf(Locale.ROOT, "Touche par %s : -%d, sante %d%n", by, damage, health);
         updateHealth();
@@ -1376,7 +1484,7 @@ public final class Main extends SimpleApplication {
         if (respawnT >= 0 || outro != null || weaponView != null && !weaponView.armed()) {
             return;
         }
-        fov.gs.data.HandWeapons.Weapon w = heldWeapon();
+        fov.gs.data.HandWeapons.Weapon w = cheated(heldWeapon());
         if (w != null) {
             if (clock < nextFireT) {
                 return;
