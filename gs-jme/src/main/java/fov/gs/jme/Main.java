@@ -176,11 +176,11 @@ public final class Main extends SimpleApplication {
     private final Quaternion bodyRot = new Quaternion();
     /**
      * Vitesse de la sonde en cases par seconde : le jeu avance chaque tick du vecteur de cap
-     * decale de 10 bits ($50EF6-$50F06), soit 16 unites (12,5 cases/s) avec une table
-     * trigonometrique d'amplitude 0x4000 (table generee au demarrage, amplitude supposee) ;
-     * duree maximale 150 ticks ($50C3E).
+     * decale de 10 bits ($50EF6-$50F06) ; la table de sinus ($144F8, pointeur $5400C)
+     * a une amplitude de 0x7FFF, soit 31 unites par tick (24,2 cases/s) ; duree maximale
+     * 150 ticks ($50C3E).
      */
-    private static final float PROBE_SPEED = 16f / 2f * 50f / 64f * 2f;
+    private static final float PROBE_SPEED = (0x7FFF >> 10) * 50f / 64f;
     private static final float PROBE_SECONDS = 3f;
     /** Essais : -Dgs.probe=N lance N sondes de suite. */
     private int probesLeft = Integer.getInteger("gs.probe", 0);
@@ -686,7 +686,8 @@ public final class Main extends SimpleApplication {
         }
         return new fov.gs.data.HandWeapons.Weapon(w.item(), cheatDamage ? 0x3FFF : w.damage(),
                 cheatRapid ? 3 : w.delay(), w.ammo(), w.magazine(), w.reload(), w.speed(), w.lifetime(),
-                w.energyDamage(), w.consumable(), w.unlimited());
+                w.energyDamage(), w.consumable(), w.unlimited(), w.angle(), w.trailPeriod(), w.trailLimit(),
+                w.fizzles(), w.noise());
     }
 
     /** « quit game » : nouvelle partie au premier niveau, etat remis a zero. */
@@ -1149,8 +1150,15 @@ public final class Main extends SimpleApplication {
             String c = System.getProperty("gs.code");                // essais : code tape dans « level code »
             applyCode(gameMenus.codes().indexOf(c), c);
         }
-                if (Boolean.getBoolean("gs.giveall")) {
+        if (Boolean.getBoolean("gs.giveall")) {
             giveAll();
+        }
+        if (Integer.getInteger("gs.arme") != null) {
+            // essais : prendre en main l'objet n de l'inventaire (apres « give all »)
+            int slot = inventory.indexOf(fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT + Integer.getInteger("gs.arme"));
+            if (slot >= 0) {
+                select(slot + 1);
+            }
         }
         if (Boolean.getBoolean("gs.laser")) {
             prefs.set("laser sight:", "laser sight on");            // essais : viseur laser (non enregistre)
@@ -1812,14 +1820,19 @@ public final class Main extends SimpleApplication {
             weaponView.fire();
         }
         updateHealth();
-        Vector3f from = cam.getLocation().add(cam.getDirection().mult(0.5f));
+        // le projectile part de la position du joueur, decale par la scene ($53CAC)
+        Vector3f from = cam.getLocation().clone();
         from.y = cam.getLocation().y - 0.4f;
-        if (w != null && scene.launch(from, cam.getDirection(), w, true, "joueur")) {
-            System.out.printf(Locale.ROOT, "Tir : projectile de l'arme %d (degats %d)%n", w.item(), w.damage());
+        if (w != null) {
+            if (scene.launch(from, cam.getDirection(), w, null, "joueur")) {
+                System.out.printf(Locale.ROOT, "Tir : projectile de l'arme %d (degats %d)%n", w.item(), w.damage());
+            } else {
+                // pas de projectile pour cette arme ($53BAC : fiche absente) : rien ne part
+                System.out.printf(Locale.ROOT, "Tir : l'arme %d n'a pas de projectile dans ce niveau%n", w.item());
+            }
             return;
         }
-        LevelScene.Shot s = w == null ? scene.shoot(cam.getLocation(), cam.getDirection())
-                : scene.shoot(cam.getLocation(), cam.getDirection(), w.damage(), Math.max(1.5f, w.range()));
+        LevelScene.Shot s = scene.shoot(cam.getLocation(), cam.getDirection());
         System.out.printf(Locale.ROOT, "Tir : %s a %.1f cases%s%n", s.what(), s.distance(),
                 s.killed() ? ", detruit" : "");
     }

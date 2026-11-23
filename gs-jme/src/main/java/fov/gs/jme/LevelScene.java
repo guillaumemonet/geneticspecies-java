@@ -1216,82 +1216,142 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- projectiles
 
-    /** Projectile en vol, puis son explosion (images d'impact) jusqu'a disparition. */
+    /** Equipe du joueur (+0x27 = 0xFF) : ses tirs ne le touchent pas. */
+    private static final int PLAYER_TEAM = 0xFF;
+    /** Depart du tir du joueur : 90 unites devant lui (table de rayon 90, pointeur $54010). */
+    private static final float MUZZLE = 90f / LevelMap.CELL_UNITS;
+    /** Case voisine par octant de cap (table $57600) : 0 = +X, 2 = +Z. */
+    private static final int[][] OCTANT = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+    /** Places de trainee par projectile ($5775C : index sur 5 bits). */
+    private static final int TRAIL_SLOTS = 32;
+
+    /**
+     * Projectile en vol (structure de 0x2E octets du jeu), puis son explosion (images
+     * d'impact) jusqu'a disparition. Position en cases ; y = hauteur du tir.
+     */
     private static final class Projectile {
         Node pivot;
+        Geometry geometry;
         Vector3f pos;
-        Vector3f vel;
-        float life;
+        Vector3f dir;
+        int octant;
+        /** Vitesse (+0x0E de l'arme) et duree restante en sous-pas (+0x10, de +0x12). */
+        int speed;
+        int life;
+        /** Trainee tant que la duree est sous +0x14 ; periode de ses images (+0x11). */
+        int trailLimit;
+        float trailPeriod;
+        int trails;
+        /** +0x16 de l'arme : s'eteint au bout de sa course au lieu d'exploser. */
+        boolean fizzles;
         int damage;
         int energyDamage;
         int radius;
         int areaDamage;
         int areaEnergy;
-        boolean fromPlayer;
+        /** Rayon du bruit de l'impact (+0x26, de +0x1F de l'arme ; 0 pour les ennemis). */
+        int noise;
+        /** Equipe du tireur (+0x27) : 0xFF le joueur, type de corps pour un ennemi. */
+        int team;
         String by;
+        int cell;
+        /** Image de vol (+0x08), compteur et periode (+0x2D / +0x2C). */
+        int frame;
+        int frameCount;
+        int framePeriod;
+        int impactFirst;
+        int impactLast;
+        int trailFirst;
+        int trailLast;
+        boolean started;
+        boolean gone;
         List<Integer> impact;
         float period;
         float impactT = -1;
         int template;
-        boolean silent;
+    }
+
+    /** Image de trainee : joue une fois les images +0x1C a +0x1E puis disparait. */
+    private record Trail(Node pivot, float duration, Projectile owner, float[] t) {
     }
 
     private final List<Projectile> projectiles = new ArrayList<>();
+    private final List<Trail> trails = new ArrayList<>();
     private Node projectileNode;
+    private float projectileClock;
+
+    /** Tir du joueur (voir {@link #launch(Vector3f, Vector3f, fov.gs.data.HandWeapons.Weapon, EnemyActor, String)}). */
+    boolean launch(Vector3f from, Vector3f dir, fov.gs.data.HandWeapons.Weapon w, boolean fromPlayer, String by) {
+        return launch(from, dir, w, null, by);
+    }
 
     /**
-     * Lance le projectile de l'arme {@code w} (images de Explode 0x100 + 64 n : vol
-     * +0x1C/+0x1E ou +0x18/+0x1A, impact +0x18/+0x1A, $53C12). Vitesse = min(+0x0E, 128)
-     * / 256 case par tick, duree +0x12 ticks a 50 Hz. Faux si l'arme n'a pas de projectile.
+     * Lance le projectile de l'arme {@code w} ($53B96 pour le joueur, $58838 pour un
+     * ennemi) : fiche Explode 0x100 + 64 n (image de vol +0x08, impact +0x18/+0x1A, trainee
+     * +0x1C/+0x1E ou l'impact, souffle +0x28). Le tir du joueur part a 90 unites devant lui,
+     * tourne de l'angle +0x0A de l'arme ; celui d'un ennemi part de sa case. Faux si l'arme
+     * n'a pas de projectile.
      */
-    boolean launch(Vector3f from, Vector3f dir, fov.gs.data.HandWeapons.Weapon w, boolean fromPlayer, String by) {
+    boolean launch(Vector3f from, Vector3f dir, fov.gs.data.HandWeapons.Weapon w, EnemyActor shooter, String by) {
         int template = fov.gs.data.Level.EXPLODE_FIRST + w.item() * 64;
         ObjectFrames of = level.spritesFor(template);
-        byte[] d = of == null ? null : of.descriptor(level.spriteIndex(template));
-        if (d == null || projectileNode == null) {
+        byte[] d;
+        try {
+            d = of == null ? null : of.descriptor(level.spriteIndex(template));
+        } catch (RuntimeException e) {
+            d = null;
+        }
+        Vector3f flat = new Vector3f(dir.x, 0, dir.z);
+        if (d == null || projectileNode == null || flat.lengthSquared() < 1e-6f) {
             return false;
         }
-        int destroyFirst = u16(d, 0x18);
-        int destroyLast = u16(d, 0x1A);
-        int flyFirst = u16(d, 0x1C) != 0 ? u16(d, 0x1C) : destroyFirst;
-        int flyLast = u16(d, 0x1C) != 0 ? u16(d, 0x1E) : destroyLast;
-        if (flyFirst == 0 || flyLast < flyFirst || flyLast - flyFirst > 64) {
-            return false;
-        }
-        Geometry g = billboard(projectileNode, flyFirst, from.x, from.z);
+        flat.normalizeLocal();
+        int first = u16(d, 0x08);
+        Geometry g = billboard(projectileNode, first, from.x, from.z);
         if (g == null) {
             return false;
         }
         Projectile p = new Projectile();
+        p.geometry = g;
         p.pivot = g.getParent();
+        p.pivot.setCullHint(com.jme3.scene.Spatial.CullHint.Always);   // montre au premier tick
+        p.dir = flat;
+        p.octant = Math.floorMod(Math.round(FastMath.atan2(flat.z, flat.x) / FastMath.QUARTER_PI), 8);
         p.pos = from.clone();
-        Vector3f flat = new Vector3f(dir.x, 0, dir.z);
-        if (flat.lengthSquared() < 1e-6f) {
-            return false;
+        if (shooter == null) {
+            float phi = w.angle() * FastMath.TWO_PI / LevelMap.FULL_TURN;
+            Vector3f right = new Vector3f(-flat.z, 0, flat.x);
+            p.pos.addLocal(flat.mult(FastMath.cos(phi) * MUZZLE)).addLocal(right.multLocal(FastMath.sin(phi) * MUZZLE));
+            p.team = PLAYER_TEAM;
+            p.noise = w.noise();
+        } else {
+            p.team = (shooter.number - 0x900) >> 6 & 0xFF;
         }
-        p.vel = flat.normalizeLocal().multLocal(Math.min(w.speed(), 128) / 256f * 50f);
-        p.life = Math.max(0.04f, w.lifetime() / 50f);
+        // un pas en arriere : le premier sous-pas le ramene au point de depart ($53CCA)
+        float back = Math.min(w.speed(), 128) * fov.gs.data.HandWeapons.Weapon.CELLS_PER_SPEED;
+        p.pos.subtractLocal(flat.x * back, 0, flat.z * back);
+        p.cell = cellKey(p.pos);
+        p.speed = w.speed();
+        p.life = w.lifetime();
+        p.trailLimit = w.trailLimit();
+        p.trailPeriod = Math.max(1, w.trailPeriod()) / TICKS_PER_SECOND;
+        p.fizzles = w.fizzles();
         p.damage = w.damage();
         p.energyDamage = w.energyDamage();
         p.radius = d[0x28] & 0xFF;
         p.areaDamage = d[0x29] & 0xFF;
         p.areaEnergy = d[0x2A] & 0xFF;
-        p.fromPlayer = fromPlayer;
         p.by = by;
-        p.period = Math.max(1, d[0x2C] & 0xFF) / 50f;
-        p.impact = new ArrayList<>();
-        for (int f = destroyFirst; f > 0 && f <= destroyLast && p.impact.size() < 64; f++) {
-            p.impact.add(f);
-        }
-        List<Integer> fly = new ArrayList<>();
-        for (int f = flyFirst; f <= flyLast; f++) {
-            fly.add(f);
-        }
-        g.addControl(new SpriteAnim(fly, p.period, false, false));
-        // l'image s'inscrit dans une boite de 128 lignes : on la centre sur la hauteur du tir
+        p.frame = first;
+        p.framePeriod = (d[0x2C] & 0xFF) == 0 ? 256 : d[0x2C] & 0xFF;
+        p.period = Math.max(1, d[0x2C] & 0xFF) / TICKS_PER_SECOND;
+        p.impactFirst = u16(d, 0x18);
+        p.impactLast = u16(d, 0x1A);
+        p.trailFirst = u16(d, 0x1C) != 0 ? u16(d, 0x1C) : p.impactFirst;
+        p.trailLast = u16(d, 0x1C) != 0 ? u16(d, 0x1E) : p.impactLast;
+        p.template = template;
         p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
         projectiles.add(p);
-        p.template = template;
         if (sounds != null) {
             sounds.play(of.sound(ObjectFrames.LAUNCH, level.spriteIndex(template)), from);
         }
@@ -1304,81 +1364,211 @@ final class LevelScene {
         return (d[o] & 0xFF) << 8 | d[o + 1] & 0xFF;
     }
 
-    /** Vol, collisions et explosions des projectiles. */
+    private static int cellKey(Vector3f p) {
+        return (int) Math.floor(p.z) * LevelMap.WIDTH + (int) Math.floor(p.x);
+    }
+
+    /** Vol a 50 ticks par seconde ($575C4), puis images d'impact et trainees. */
     private void updateProjectiles(float tpf) {
         projectiles.addAll(pendingProjectiles);
         pendingProjectiles.clear();
-        tpf = Math.min(tpf, 1f / 30f);       // le premier tour, gonfle par le chargement, ne saute pas le vol
+        projectileClock = Math.min(projectileClock + tpf, 0.1f);
+        while (projectileClock >= 1f / TICKS_PER_SECOND) {
+            projectileClock -= 1f / TICKS_PER_SECOND;
+            Map<Integer, List<Target>> byCell = null;
+            for (Projectile p : new ArrayList<>(projectiles)) {
+                if (p.impactT < 0 && !p.gone) {
+                    if (byCell == null) {
+                        byCell = targetsByCell();
+                    }
+                    tick(p, byCell);
+                }
+            }
+        }
         for (java.util.Iterator<Projectile> it = projectiles.iterator(); it.hasNext();) {
             Projectile p = it.next();
-            if (p.impactT >= 0) {
+            if (p.gone) {
+                p.pivot.removeFromParent();
+                it.remove();
+            } else if (p.impactT >= 0) {
                 p.impactT += tpf;
                 if (p.impactT >= p.impact.size() * p.period) {
                     p.pivot.removeFromParent();
                     it.remove();
                 }
-                continue;
-            }
-            p.life -= tpf;
-            float dist = p.vel.length() * tpf;
-            int steps = Math.max(1, (int) Math.ceil(dist / 0.1f));
-            Vector3f step = p.vel.mult(tpf / steps);
-            boolean hit = false;
-            for (int i = 0; i < steps && !hit; i++) {
-                p.pos.addLocal(step);
-                int cx = (int) Math.floor(p.pos.x);
-                int cz = (int) Math.floor(p.pos.z);
-                if (cx < 0 || cz < 0 || cx >= LevelMap.WIDTH || cz >= LevelMap.HEIGHT
-                        || LevelMap.isSolid(level.map().wallCell(cx, cz)) || closedDoorAt(cz * LevelMap.WIDTH + cx)) {
-                    p.pos.subtractLocal(step);
-                    hit = true;
-                    break;
-                }
-                if (p.fromPlayer) {
-                    for (Target t : targets) {
-                        if (t.alive() && t.shootable && FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z)
-                                <= FastMath.sqr(Math.max(0.35f, t.radius * 0.7f))) {
-                            damage(t, p.damage, p.energyDamage);
-                            hit = true;
-                            break;
-                        }
-                    }
-                } else if (FastMath.sqr(player.x - p.pos.x) + FastMath.sqr(player.z - p.pos.z) <= 0.16f) {
-                    if (playerHit != null) {
-                        playerHit.hit(p.damage, p.by);
-                    }
-                    hit = true;
-                }
-            }
-            if (hit || p.life <= 0) {
-                explode(p);
-            } else {
+            } else if (p.started) {
+                p.pivot.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
                 p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
+            }
+        }
+        for (java.util.Iterator<Trail> it = trails.iterator(); it.hasNext();) {
+            Trail t = it.next();
+            t.t()[0] += tpf;
+            if (t.t()[0] >= t.duration()) {
+                t.pivot().removeFromParent();
+                t.owner().trails--;
+                it.remove();
             }
         }
     }
 
+    /** Cibles touchables par case (listes d'objets par case du jeu, $85768). */
+    private Map<Integer, List<Target>> targetsByCell() {
+        Map<Integer, List<Target>> m = new HashMap<>();
+        for (Target t : targets) {
+            if (t.alive() && t.shootable) {
+                m.computeIfAbsent(cellKey(t.center), k -> new ArrayList<>()).add(t);
+            }
+        }
+        return m;
+    }
+
     /**
-     * Fin de vol : images d'impact, et souffle si le projectile a un rayon (+0x28) : les
-     * degats de zone suivent la formule du jeu ($555F0, voir {@link #applyBlast}).
+     * Un tick de vol ($57618) : la vitesse est parcourue par sous-pas de 128 au plus
+     * (1 case) ; a chaque sous-pas la duree baisse d'un cran, la case atteinte et les trois
+     * cases devant (selon l'octant du cap) sont examinees, puis une trainee est posee si la
+     * case change. Les images de vol avancent toutes les +0x2C ticks.
+     */
+    private void tick(Projectile p, Map<Integer, List<Target>> byCell) {
+        p.started = true;
+        int d7 = p.speed;
+        do {
+            float step = Math.min(d7, 128) * fov.gs.data.HandWeapons.Weapon.CELLS_PER_SPEED;
+            float nx = p.pos.x + p.dir.x * step;
+            float nz = p.pos.z + p.dir.z * step;
+            int cx = (int) Math.floor(nx);
+            int cz = (int) Math.floor(nz);
+            if (--p.life < 0) {
+                if (p.fizzles) {
+                    p.gone = true;                       // +0x16 : s'eteint ($57864)
+                } else {
+                    explode(p);                          // $57810
+                }
+                return;
+            }
+            if (cx < 0 || cz < 0 || cx >= LevelMap.WIDTH || cz >= LevelMap.HEIGHT
+                    || LevelMap.isSolid(level.map().wallCell(cx, cz)) || closedDoorAt(cz * LevelMap.WIDTH + cx)) {
+                explode(p);                              // mur ou porte : bit 6 de la case
+                return;
+            }
+            boolean hit = hitCell(p, cx, cz, true, byCell);
+            for (int k = -1; k <= 1; k++) {
+                int[] o = OCTANT[(p.octant + k) & 7];
+                hit |= hitCell(p, cx + o[0], cz + o[1], false, byCell);
+            }
+            if (hit) {
+                explode(p);
+                return;
+            }
+            int cell = cz * LevelMap.WIDTH + cx;
+            if (p.trailLimit > p.life && cell != p.cell) {
+                spawnTrail(p);                           // a l'ancienne position ($57700)
+            }
+            p.pos.x = nx;
+            p.pos.z = nz;
+            p.cell = cell;
+            d7 -= 128;
+        } while (d7 > 0);
+        if (++p.frameCount >= p.framePeriod) {
+            p.frameCount = 0;
+            p.frame = nextFlightFrame(p.frame);
+            setSpriteFrame(p.geometry, p.frame);
+        }
+    }
+
+    /**
+     * Image de vol suivante ($57794) : +1, retour au debut du groupe de 32 si l'image
+     * manque, bit 5 efface (les images 0x20-0x3F du bloc sont l'impact et la trainee).
+     */
+    private int nextFlightFrame(int f) {
+        int hi = f & ~0xFF;
+        int lo = f + 1 & 0xFF;
+        if (spriteMaterial(hi | lo) == null) {
+            lo &= 0xE0;
+        }
+        return hi | lo & 0xDF;
+    }
+
+    /**
+     * Cibles touchees dans une case ($577B8) : toute cible touchable (+0x25 bit 4) d'une
+     * autre equipe (+0x27) ; dans une case voisine, pas celles dont le bit 0 de +0x25 est
+     * mis (touchees seulement dans leur propre case). Toutes celles de la case sont touchees.
+     */
+    private boolean hitCell(Projectile p, int x, int z, boolean own, Map<Integer, List<Target>> byCell) {
+        boolean hit = false;
+        if (p.team != PLAYER_TEAM && (int) Math.floor(player.x) == x && (int) Math.floor(player.z) == z) {
+            if (playerHit != null) {
+                playerHit.hit(p.damage, p.by);
+            }
+            hit = true;
+        }
+        List<Target> here = byCell.get(z * LevelMap.WIDTH + x);
+        if (here == null) {
+            return hit;
+        }
+        for (Target t : here) {
+            if (!t.alive() || teamOf(t) == p.team || !own && (descriptorByte(t.number, 0x25) & 1) != 0) {
+                continue;
+            }
+            damage(t, p.damage, p.energyDamage);
+            hit = true;
+        }
+        return hit;
+    }
+
+    /** Equipe (+0x27) : type de corps pour un ennemi ($5EB76), octet de la fiche sinon. */
+    private int teamOf(Target t) {
+        return t instanceof EnemyActor ? (t.number - 0x900) >> 6 & 0xFF : descriptorByte(t.number, 0x27);
+    }
+
+    /** Image de trainee laissee a la position du projectile (images +0x1C a +0x1E). */
+    private void spawnTrail(Projectile p) {
+        if (p.trails >= TRAIL_SLOTS || p.trailFirst == 0 || p.trailLast < p.trailFirst) {
+            return;
+        }
+        Geometry g = billboard(projectileNode, p.trailFirst, p.pos.x, p.pos.z);
+        if (g == null) {
+            return;
+        }
+        List<Integer> frames = new ArrayList<>();
+        for (int f = p.trailFirst; f <= p.trailLast && frames.size() < 64; f++) {
+            frames.add(f);
+        }
+        g.addControl(new SpriteAnim(frames, p.trailPeriod, true, false));
+        Node pivot = g.getParent();
+        pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
+        trails.add(new Trail(pivot, frames.size() * p.trailPeriod, p, new float[1]));
+        p.trails++;
+    }
+
+    /**
+     * Fin de vol ($57810) : son d'impact, images +0x18 a +0x1A, souffle si le projectile a
+     * un rayon (+0x28, formule de {@link #applyBlast}) et bruit (+0x26) pour les ennemis.
      */
     private void explode(Projectile p) {
-        if (sounds != null && !p.silent) {
+        p.started = true;
+        if (sounds != null) {
             ObjectFrames of = level.spritesFor(p.template);
             int k = level.spriteIndex(p.template);
-            int s = of.sound(ObjectFrames.SoundEvent.HIT, k);            // $57810
-            sounds.play(s, p.pos);
+            sounds.play(of.sound(ObjectFrames.SoundEvent.HIT, k), p.pos);
         }
+        p.pivot.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
         p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
         if (p.radius > 0) {
             queueBlast(p.pos, p.radius, p.areaDamage, p.areaEnergy, p.by);
         }
+        if (p.noise > 0) {
+            brain.noise(p.pos, p.noise);                         // $58D18
+        }
+        p.impact = new ArrayList<>();
+        for (int f = p.impactFirst; f > 0 && f <= p.impactLast && p.impact.size() < 64; f++) {
+            p.impact.add(f);
+        }
         if (p.impact.isEmpty()) {
             p.impact.add(-1);                                    // aucune image : disparait au tour suivant
         }
-        Geometry g = (Geometry) p.pivot.getChild(0);
-        g.removeControl(SpriteAnim.class);
-        g.addControl(new SpriteAnim(p.impact, p.period, true, false));
+        p.geometry.removeControl(SpriteAnim.class);
+        p.geometry.addControl(new SpriteAnim(p.impact, p.period, true, false));
         p.impactT = 0;
     }
 
@@ -2277,9 +2467,10 @@ final class LevelScene {
                 return false;
             }
             String by = "ennemi " + Integer.toHexString(a.number);
-            Vector3f from = new Vector3f(a.center.x, EYE_HEIGHT - 0.4f, a.center.z).addLocal(dir.mult(0.6f));
+            // le projectile part de la case de l'ennemi ($5897C) ; son equipe l'epargne
+            Vector3f from = new Vector3f(a.center.x, EYE_HEIGHT - 0.4f, a.center.z);
             a.shootT = 0.3f;
-            return launch(from, dir, a.weapon, false, by);
+            return launch(from, dir, a.weapon, a, by);
         }
 
         @Override
