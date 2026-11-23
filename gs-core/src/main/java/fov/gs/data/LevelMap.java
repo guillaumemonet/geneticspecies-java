@@ -394,6 +394,15 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x3A);
     }
 
+    /**
+     * Sol reflechissant (WORD +0x56 non nul, niveau 12 seulement) : le jeu choisit alors une
+     * autre routine de murs ($5E4C0 -> $5D638) qui recopie chaque colonne de mur, retournee,
+     * sur le sol au-dessous, melangee par la table 15 de LevelNN.Alpha ($5D6xx).
+     */
+    public boolean reflectiveFloor() {
+        return Bytes.u16(data, pointer(HEADER) + 0x56) != 0;
+    }
+
     /** Entree de LevelNN.Alpha du plan portable (WORD +0x30, $52B2C via $56588). */
     public int mapTable() {
         return Bytes.u16(data, pointer(HEADER) + 0x30);

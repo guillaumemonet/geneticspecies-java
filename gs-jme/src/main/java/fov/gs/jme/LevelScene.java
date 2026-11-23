@@ -3,6 +3,7 @@ package fov.gs.jme;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
+import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -83,7 +84,11 @@ final class LevelScene {
 
     Node build() {
         Node root = new Node("Level" + level.number());
-        root.attachChild(walls());
+        Node wallNode = walls();
+        root.attachChild(wallNode);
+        if (level.map().reflectiveFloor()) {
+            root.attachChild(reflection(wallNode));
+        }
         root.attachChild(floorAndCeiling());
         root.attachChild(sprites());
         initTouchEffects();
@@ -371,6 +376,30 @@ final class LevelScene {
      * Sol = bloc de l'entree 0 de Floors, plafond = bloc de l'entree 16, animes si
      * l'en-tete du niveau donne une periode (seul le plafond du niveau 05 l'est).
      */
+    /**
+     * Reflet des murs dans le sol (niveau 12) : les murs retournes sous le plan du sol ; le
+     * sol, dessine par-dessus, laisse voir le reflet selon la table 15 (T[mur][sol]).
+     */
+    private Node reflection(Node wallNode) {
+        Node mirror = wallNode.clone(true);
+        mirror.setName("reflet");
+        mirror.setLocalScale(1, -1, 1);
+        mirror.depthFirstTraversal(sp -> {
+            if (sp instanceof Geometry g) {
+                g.getMaterial().getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Front);
+            }
+        });
+        return mirror;
+    }
+
+    /** Opacite du sol au-dessus du reflet : 1 - poids du reflet dans la table 15. */
+    private float floorOpacity() {
+        if (!level.map().reflectiveFloor() || !level.alpha().exists(15)) {
+            return 1f;
+        }
+        return Math.max(0.2f, Math.min(1f, 1f - level.alpha().fit(15, 0x80, level.palette()).alpha() / 255f));
+    }
+
     private Node floorAndCeiling() {
         LevelMap map = level.map();
         FloorTextures ft = level.floors();
@@ -400,9 +429,20 @@ final class LevelScene {
             }
         }
         Node node = new Node("sol-plafond");
+        float opacity = floorOpacity();
+        if (opacity < 1f) {
+            for (Material m : floorMats) {
+                m.setColor("Color", new ColorRGBA(1, 1, 1, opacity));
+                m.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+            }
+        }
         for (Map.Entry<Integer, MeshBuilder> e : floors.entrySet()) {
-            node.attachChild(zoneSurface("sol" + e.getKey(), e.getValue().build(), floorMats, e.getKey(),
-                    map.floorAnimationPeriod()));
+            Geometry g = zoneSurface("sol" + e.getKey(), e.getValue().build(), floorMats, e.getKey(),
+                    map.floorAnimationPeriod());
+            if (opacity < 1f) {
+                g.setQueueBucket(RenderQueue.Bucket.Transparent);
+            }
+            node.attachChild(g);
         }
         for (Map.Entry<Integer, MeshBuilder> e : ceils.entrySet()) {
             node.attachChild(zoneSurface("plafond" + e.getKey(), e.getValue().build(), ceilMats, e.getKey(),

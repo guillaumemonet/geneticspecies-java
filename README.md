@@ -193,6 +193,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Codes de niveau et de triche tapés dans « level code » (liste lue dans l'exécutable, $600A2) ; niveaux absents de la publication signalés
 - [x] Plan portable (Verr. Maj ou Tab ; pavé + / − taille, Ctrl + pavé + / − luminosité) : fenêtre en haut à gauche, une case par pixel, cases connues par la table +0x30 ($52730) ; « view area blueprint » : plan de la station. Le jeu reporte au chargement les cases marquées 0x0200 ; leur ajout en cours de partie n'est pas retrouvé (ici : murs vus)
 - [x] Curseur des menus : pavé sur le premier caractère de l'élément choisi (table +0x34, ligne 0x50, $5AB26 ; plancher de contraste, l'effet de la table n'étant pas linéaire)
+- [x] Sol réfléchissant du niveau 12 (en-tête +0x56 : autre routine de murs $5D638, reflet des colonnes mélangé au sol par la table 15)
 - [x] Fond des menus ($5AD00) : motif de `Winsiz` (entrée 5, 320 × 250) passé par la table `Alpha` de l'en-tête +0x32, en fondu ; écran d'ascenseur avec sa table +0x34 (ligne 0x60)
 - [x] Messages à la police du jeu (Winsiz), lignes centrées, couleur par la table `LevelNN.Alpha` choisie par le script ($50928)
 - [x] Scripts : condition 18 (toujours fausse, $517D8) ; actions 7 (table d'ombrage du rendu : éclairage rouge d'alerte, table 13 du niveau 02), 8 (effet au contact d'un objet, +0x14 : barrières qui blessent, coupées par les scripts), 16 (minuterie à l'écran), 19 (objet en main retiré), 27 (élan annulé)
