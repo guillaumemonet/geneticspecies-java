@@ -1222,6 +1222,38 @@ final class LevelScene {
     }
 
     /** Tir du joueur : la premiere cible sur la ligne, a moins de {@code range} cases. */
+    /** Distance de ce que vise le joueur (mur, porte fermee, cible touchable), sans degats. */
+    float aimDistance(Vector3f origin, Vector3f dir) {
+        Vector3f d = new Vector3f(dir.x, 0, dir.z);
+        if (d.lengthSquared() < 1e-6f) {
+            return 0;
+        }
+        d.normalizeLocal();
+        float wall = 0;
+        while (wall < 64f) {
+            int cx = (int) Math.floor(origin.x + d.x * wall);
+            int cz = (int) Math.floor(origin.z + d.z * wall);
+            if (cx < 0 || cz < 0 || cx >= LevelMap.WIDTH || cz >= LevelMap.HEIGHT
+                    || LevelMap.isSolid(level.map().wallCell(cx, cz)) || closedDoorAt(cz * LevelMap.WIDTH + cx)) {
+                break;
+            }
+            wall += 0.05f;
+        }
+        float best = wall;
+        for (Target t : targets) {
+            if (!t.alive() || !t.shootable) {
+                continue;
+            }
+            float vx = t.center.x - origin.x;
+            float vz = t.center.z - origin.z;
+            float along = vx * d.x + vz * d.z;
+            if (along > 0 && along < best && Math.abs(vx * d.z - vz * d.x) <= Math.max(0.35f, t.radius * 0.8f)) {
+                best = along;
+            }
+        }
+        return best;
+    }
+
     Shot shoot(Vector3f origin, Vector3f dir, int damage, float range) {
         noise(origin);
         Vector3f d = new Vector3f(dir.x, 0, dir.z);
