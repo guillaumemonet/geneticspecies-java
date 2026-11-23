@@ -129,6 +129,23 @@ public final class LevelMap {
         return Bytes.u16(data, pointer(HEADER) + 0x40);
     }
 
+    /**
+     * Sonde de transfert : degats de resistance et d'energie qu'elle inflige a une creature
+     * qui n'est pas etourdie (en-tete +0x42 et +0x44, $50C82), et ticks de recharge entre
+     * deux sondes (+0x46, $4F73C).
+     */
+    public int probeDamage() {
+        return Bytes.u16(data, pointer(HEADER) + 0x42);
+    }
+
+    public int probeEnergyDamage() {
+        return Bytes.u16(data, pointer(HEADER) + 0x44);
+    }
+
+    public int probeRecharge() {
+        return Bytes.u16(data, pointer(HEADER) + 0x46);
+    }
+
     /** Nombre de noeuds du graphe de deplacement des ennemis (en-tete +0x64). */
     public int nodeCount() {
         return Bytes.u16(data, pointer(HEADER) + 0x64);

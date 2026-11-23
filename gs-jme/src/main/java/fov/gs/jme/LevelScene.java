@@ -470,32 +470,85 @@ final class LevelScene {
             }
             objects++;
         }
+        sceneNode = node;
         for (LevelMap.Enemy e : level.map().enemies()) {
-            Geometry g = billboard(node, e.type(), e.column() + 0.5f, e.row() + 0.5f);
-            if (g == null) {
-                continue;
+            if (addEnemy(e.type(), e.column() + 0.5f, e.row() + 0.5f, direction(e.angle()),
+                    e.row() * LevelMap.WIDTH + e.column()) != null) {
+                enemies++;
             }
-            EnemyActor a = new EnemyActor();
-            a.geometry = g;
-            a.number = e.type();
-            a.center = new Vector3f(e.column() + 0.5f, 0, e.row() + 0.5f);
-            a.startCell = e.row() * LevelMap.WIDTH + e.column();
-            a.radius = spriteSizes.get(e.type())[0] / 2;
-            ObjectFrames.EnemyType et = level.objects().enemyType(e.type());
-            a.hp = et.strength();
-            a.deathFirst = et.deathFirst();
-            int dmg = et.word(0x40);
-            a.damage = dmg > 0 && dmg < 200 ? dmg : 10;
-            a.facing = direction(e.angle());
-            a.pivot = g.getParent();
-            g.addControl(new EnemyControl(a));
-            targets.add(a);
-            enemies++;
         }
         projectileNode = new Node("projectiles");
         node.attachChild(projectileNode);
         return node;
     }
+
+    private Node sceneNode;
+    /** Ennemis dont le joueur a pris le corps : ils ne reviennent pas au retour dans le niveau. */
+    private final java.util.Set<Integer> takenBodies = new java.util.HashSet<>();
+
+    /**
+     * Ennemi du type {@code type} (0x900 + 64 k) : resistance (+0x16), energie (+0x5A, que
+     * vident la sonde et les armes paralysantes), images de mort ; null si l'image manque.
+     */
+    EnemyActor addEnemy(int type, float x, float z, Vector3f facing, int id) {
+        Geometry g = billboard(sceneNode, type, x, z);
+        if (g == null) {
+            return null;
+        }
+        EnemyActor a = new EnemyActor();
+        a.geometry = g;
+        a.number = type;
+        a.center = new Vector3f(x, 0, z);
+        a.startCell = id;
+        a.radius = spriteSizes.get(type)[0] / 2;
+        ObjectFrames.EnemyType et = level.objects().enemyType(type);
+        a.hp = et.strength();
+        a.energy = et.word(0x5A);
+        a.maxEnergy = a.energy;
+        a.deathFirst = et.deathFirst();
+        int dmg = et.word(0x40);
+        a.damage = dmg > 0 && dmg < 200 ? dmg : 10;
+        a.facing = facing;
+        a.pivot = g.getParent();
+        g.addControl(new EnemyControl(a));
+        targets.add(a);
+        if (weapons != null) {
+            applyWeapon(a);
+        }
+        return a;
+    }
+
+    /** Retire un ennemi de la scene sans le tuer (son corps est pris par le joueur). */
+    void removeEnemy(EnemyActor e) {
+        takenBodies.add(e.startCell);
+        targets.remove(e);
+        e.pivot.removeFromParent();
+    }
+
+    /** La sonde bute-t-elle sur cette case (mur plein ou porte fermee) ? */
+    boolean blocksProbe(int x, int z) {
+        return x < 0 || z < 0 || x >= LevelMap.WIDTH || z >= LevelMap.HEIGHT
+                || LevelMap.isSolid(level.map().wallCell(x, z)) || closedDoorAt(z * LevelMap.WIDTH + x);
+    }
+
+    /** Ennemi vivant le plus proche a moins de {@code r} cases du point (sonde). */
+    EnemyActor enemyNear(Vector3f p, float r) {
+        EnemyActor best = null;
+        float bestD = r * r;
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive()) {
+                float d = FastMath.sqr(e.center.x - p.x) + FastMath.sqr(e.center.z - p.z);
+                if (d <= bestD) {
+                    bestD = d;
+                    best = e;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Duree d'etourdissement quand l'energie passe sous zero (valeur choisie). */
+    static final float STUN_SECONDS = 10f;
 
     // ---------------------------------------------------------------- combat
 
@@ -552,6 +605,10 @@ final class LevelScene {
         fov.gs.data.HandWeapons.Weapon weapon;
         float attackDelay = ATTACK_DELAY;
         float attackRange = ATTACK_RANGE;
+        /** Energie (+0x5A) : sous zero, l'ennemi est etourdi et son corps peut etre pris. */
+        int energy;
+        int maxEnergy;
+        float stunT;
         /** Bit 0 de +0x24 dans le jeu : peut se deplacer. */
         boolean canMove = true;
         /** Bit 1 de +0x24 : voit le joueur et l'attaque. */
@@ -614,24 +671,31 @@ final class LevelScene {
      * cadence (+0x02) et portee (vitesse x duree du projectile), comme le tir du jeu ($58838).
      */
     void applyWeapons(fov.gs.data.HandWeapons hands) {
+        this.weapons = hands;
         for (Target t : targets) {
             if (t instanceof EnemyActor e) {
-                int item;
-                try {
-                    item = level.objects().enemyType(e.number).word(0x4E);
-                } catch (RuntimeException ex) {
-                    continue;
-                }
-                fov.gs.data.HandWeapons.Weapon w = hands.weapon(item);
-                if (w == null) {
-                    continue;
-                }
-                e.damage = w.damage();
-                e.weapon = w;
-                e.attackDelay = Math.max(0.3f, w.delaySeconds());
-                e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
+                applyWeapon(e);
             }
         }
+    }
+
+    private fov.gs.data.HandWeapons weapons;
+
+    private void applyWeapon(EnemyActor e) {
+        int item;
+        try {
+            item = level.objects().enemyType(e.number).word(0x4E);
+        } catch (RuntimeException ex) {
+            return;
+        }
+        fov.gs.data.HandWeapons.Weapon w = weapons.weapon(item);
+        if (w == null) {
+            return;
+        }
+        e.damage = w.damage();
+        e.weapon = w;
+        e.attackDelay = Math.max(0.3f, w.delaySeconds());
+        e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
     }
 
     /** Vitesse d'errance, plus lente que la poursuite (valeur choisie, non lue dans le jeu). */
@@ -1058,8 +1122,23 @@ final class LevelScene {
 
     /** Degats sur une cible (son d'impact, pose « touche ») ; vrai si elle est detruite. */
     private boolean damage(Target t, int amount) {
+        return damage(t, amount, 0);
+    }
+
+    /**
+     * Degats de resistance et d'energie (+0x00 et +0x18 de la fiche d'arme, $579D8) : un
+     * ennemi dont l'energie passe sous zero est etourdi ($57A06 : etat 2).
+     */
+    boolean damage(Target t, int amount, int energyAmount) {
         if (!t.alive()) {
             return false;
+        }
+        if (t instanceof EnemyActor e && energyAmount > 0) {
+            e.energy -= energyAmount;
+            if (e.energy < 0 && e.stunT <= 0) {
+                e.stunT = STUN_SECONDS;
+                System.out.println("Ennemi " + Integer.toHexString(e.number) + " etourdi");
+            }
         }
         t.hp -= amount;
         if (sounds != null) {
@@ -1085,6 +1164,7 @@ final class LevelScene {
         Vector3f vel;
         float life;
         int damage;
+        int energyDamage;
         int radius;
         int areaDamage;
         boolean fromPlayer;
@@ -1131,6 +1211,7 @@ final class LevelScene {
         p.vel = flat.normalizeLocal().multLocal(Math.min(w.speed(), 128) / 256f * 50f);
         p.life = Math.max(0.04f, w.lifetime() / 50f);
         p.damage = w.damage();
+        p.energyDamage = w.energyDamage();
         p.radius = d[0x28] & 0xFF;
         p.areaDamage = d[0x29] & 0xFF;
         p.fromPlayer = fromPlayer;
@@ -1193,7 +1274,7 @@ final class LevelScene {
                     for (Target t : targets) {
                         if (t.alive() && FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z)
                                 <= FastMath.sqr(Math.max(0.35f, t.radius * 0.7f))) {
-                            damage(t, p.damage);
+                            damage(t, p.damage, p.energyDamage);
                             hit = true;
                             break;
                         }
@@ -1268,6 +1349,7 @@ final class LevelScene {
                 destroyed.add(t.startCell);
             }
         }
+        destroyed.addAll(takenBodies);
         java.util.Set<Integer> taken = new java.util.HashSet<>();
         for (Pickup pk : pickups) {
             if (pk.taken) {
@@ -1551,6 +1633,13 @@ final class LevelScene {
                 return;
             }
             a.moving = false;
+            if (a.stunT > 0) {
+                a.stunT -= tpf;
+                if (a.stunT <= 0) {
+                    a.energy = Math.max(1, a.maxEnergy / 4);    // reprend ses esprits
+                }
+                return;
+            }
             if (a.poseT > 0) {
                 a.poseT -= tpf;
                 return;
@@ -1641,7 +1730,9 @@ final class LevelScene {
                         ObjectFrames.DIRECTIONS);
                 // rangee : 5 touche, 6 tir, 0-4 marche (en boucle), 0 au repos
                 int row;
-                if (a.poseT > 0) {
+                if (a.stunT > 0) {
+                    row = 5;                                 // etourdi : pose « touche »
+                } else if (a.poseT > 0) {
                     row = a.poseRow;
                 } else if (a.hitT > 0) {
                     row = 5;

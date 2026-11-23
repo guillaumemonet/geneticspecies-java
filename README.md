@@ -48,6 +48,7 @@ les modifier ni les convertir sur disque.
 Déplacements : ZQSD/WASD ou flèches, souris pour regarder, clic gauche ou Ctrl pour tirer. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
 d'ascenseur, choisir la destination (Entrée pour partir).
 Entrée : continuer après un message de mission. 1 à 4 : arme du corps ou objet ramassé.
+B ou clic droit : lancer la sonde de transfert (la diriger à la souris ; B la rappelle).
 F5 : sauvegarder, F9 : reprendre la partie sauvegardée.
 F : vol libre sans collisions (exploration). Page suivante / précédente : changer de niveau.
 Échap pour quitter.
@@ -175,6 +176,7 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Sauvegarde : points de contrôle des scripts (action 23), F5 / F9 ; fichier dans le dossier de l'utilisateur (`~/.genetic-species-java/partie.properties`)
 - [x] Sons des projectiles (tables 0x800-0x805 de `Explode`)
 - [x] Interface à la police d'origine (Winsiz, entrées 6 et 7) : santé, munitions, icônes des objets portés
+- [x] Sonde de transfert (B ou clic droit) : vol piloté, dégâts de résistance et d'énergie (en-tête +0x42/+0x44) ; une créature dont l'énergie (+0x5A) passe sous zéro est étourdie, et la sonde suivante prend son corps (arme, résistance, objets permis) en laissant l'ancien sur place
 
 ## Crédits
 
