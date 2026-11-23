@@ -56,10 +56,17 @@ public final class StageFile {
      * preference ; null s'il n'y en a pas.
      */
     public static StageFile forLevel(Path dataDir, String level) throws IOException {
+        return forLevel(dataDir, level, "English");
+    }
+
+    /** Idem dans la langue demandee (suffixe des fichiers : French, German...), sinon l'anglais. */
+    public static StageFile forLevel(Path dataDir, String level, String language) throws IOException {
         String prefix = "Stage0" + level.charAt(0) + ".";
-        Path english = dataDir.resolve(prefix + "English");
-        if (Files.exists(english)) {
-            return new StageFile(GsFile.read(english));
+        for (String lang : new String[] {language, "English"}) {
+            Path p = dataDir.resolve(prefix + lang);
+            if (Files.exists(p)) {
+                return new StageFile(GsFile.read(p));
+            }
         }
         try (Stream<Path> s = Files.list(dataDir)) {
             for (Path p : s.sorted().toList()) {

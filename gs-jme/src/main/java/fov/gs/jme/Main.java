@@ -97,6 +97,11 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    private BriefingPlayer briefing;
+    /** Langue des messages et des briefings (suffixe des fichiers StageNN : French, German...). */
+    private static final String LANGUAGE = System.getProperty("gs.langue", "English");
+    /** Etape (chiffre des dizaines) du niveau precedent : un changement montre le briefing. */
+    private char lastStage;
     // sonde de transfert (« bioshifter ») : vol pilote, puis prise du corps d'une creature etourdie
     private boolean probing;
     private float probeT;
@@ -292,6 +297,12 @@ public final class Main extends SimpleApplication {
                 }
                 return;
             }
+            if (briefing != null) {
+                if (!name.startsWith("Niveau")) {
+                    briefing.skip();
+                }
+                return;
+            }
             switch (name) {
                 case "Ouvrir" -> use();
                 case "Partir" -> takeLift();
@@ -426,12 +437,17 @@ public final class Main extends SimpleApplication {
         equip();
         updateHealth();
         try {
-            stage = StageFile.forLevel(data, lvl.number());
+            stage = StageFile.forLevel(data, lvl.number(), LANGUAGE);
         } catch (IOException | RuntimeException e) {
             stage = null;
             System.err.println("Fichier d'etape illisible : " + e.getMessage());
         }
         closeLiftMenu();
+        char stageDigit = lvl.number().charAt(0);
+        if (lastStage != 0 && stageDigit != lastStage || Boolean.getBoolean("gs.briefing")) {
+            startBriefing(stageDigit);
+        }
+        lastStage = stageDigit;
         loadScripts(lvl);
         GameSave.LevelMemory m = memory.get(lvl.number());
         if (m != null) {
@@ -851,6 +867,42 @@ public final class Main extends SimpleApplication {
                 bodyPos.x, bodyPos.z);
     }
 
+    /**
+     * Briefing de l'etape (ViewerN.Pictures), montre comme le jeu en arrivant dans une
+     * nouvelle etape ($5EF5C) ; touche pour passer a la page suivante.
+     */
+    private void startBriefing(char stageDigit) {
+        try {
+            fov.gs.data.PictureViewer v = fov.gs.data.PictureViewer.forStage(data, stageDigit);
+            if (v == null) {
+                return;
+            }
+            List<fov.gs.data.PictureViewer.Page> pages = v.pages(fov.gs.data.PictureViewer.languageIndex(LANGUAGE));
+            if (pages.isEmpty()) {
+                pages = v.pages(fov.gs.data.PictureViewer.languageIndex("English"));
+            }
+            if (briefing != null) {
+                guiNode.detachChild(briefing.node());
+            }
+            briefing = new BriefingPlayer(pages, assetManager, cam.getWidth(), cam.getHeight(), this::endBriefing);
+            if (briefing.isEmpty()) {
+                briefing = null;
+                return;
+            }
+            guiNode.attachChild(briefing.node());
+            System.out.println("Briefing de l'etape " + stageDigit + " : " + pages.size() + " pages");
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Briefing illisible : " + e.getMessage());
+        }
+    }
+
+    private void endBriefing() {
+        if (briefing != null) {
+            guiNode.detachChild(briefing.node());
+            briefing = null;
+        }
+    }
+
     /** Garde l'etat du niveau courant (portes, objets detruits ou ramasses, murs, script). */
     private void rememberLevel() {
         if (scene == null || level == null || outro != null) {
@@ -1217,7 +1269,8 @@ public final class Main extends SimpleApplication {
         setDisplayFps(false);
         for (com.jme3.scene.Spatial child : guiNode.getChildren()) {
             if ((weaponView == null || child != weaponView.node()) && child != messageText
-                    && (hudView == null || child != hudView.node())) {
+                    && (hudView == null || child != hudView.node())
+                    && (briefing == null || child != briefing.node())) {
                 child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         }
@@ -1258,6 +1311,11 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (briefing != null) {
+            briefing.update(tpf);
+            countShot();
+            return;
+        }
         if (outro != null) {
             outro.update(tpf);
             countShot();
