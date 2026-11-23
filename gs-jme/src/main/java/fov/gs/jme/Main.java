@@ -78,6 +78,8 @@ public final class Main extends SimpleApplication {
     /** Munitions de chaque arme (le jeu les tient dans ses fiches d'armes, +0x04). */
     private final java.util.Map<Integer, Integer> ammo = new java.util.HashMap<>();
     private float nextFireT;
+    /** Coups tires dans le chargeur de chaque arme (+0x24 de la fiche en jeu). */
+    private final java.util.Map<Integer, Integer> magazineShots = new java.util.HashMap<>();
     private float clock;
     private int energy;
     private static final int INVENTORY_SLOTS = 3;
@@ -453,6 +455,7 @@ public final class Main extends SimpleApplication {
         LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
         cam.setLocation(new Vector3f(at.x() / (float) LevelMap.CELL_UNITS, LevelScene.EYE_HEIGHT,
                 at.z() / (float) LevelMap.CELL_UNITS));
+        System.out.printf(Locale.ROOT, "Depart : case (%d,%d)%n", at.x() / LevelMap.CELL_UNITS, at.z() / LevelMap.CELL_UNITS);
         cam.setRotation(new Quaternion().fromAngles(0,
                 LevelScene.yawDegrees(at.angle()) * FastMath.DEG_TO_RAD, 0));
         if (movement != null) {
@@ -711,12 +714,26 @@ public final class Main extends SimpleApplication {
             if (clock < nextFireT) {
                 return;
             }
-            if (!w.unlimited()) {
-                int left = ammoOf(w);
-                if (left <= 0) {
-                    System.out.println("Plus de munitions");
+            if (!w.unlimited() && ammoOf(w) <= 0) {
+                // arme vide ($53D40) : clic (evenement d0=4 de la fiche), chargeur remis a zero
+                magazineShots.put(w.item(), 0);
+                scene.weaponSound(fov.gs.data.ObjectFrames.EMPTY, w.item(), cam.getLocation());
+                nextFireT = clock + w.delaySeconds();
+                return;
+            }
+            if (w.magazine() > 0) {
+                // chargeur ($53B52) : le coup qui le boucle est remplace par le rechargement,
+                // son d0=6 de la fiche et delai +0x26 ($53D80)
+                int n = (magazineShots.getOrDefault(w.item(), 0) + 1) % w.magazine();
+                magazineShots.put(w.item(), n);
+                if (n == 0) {
+                    scene.weaponSound(fov.gs.data.ObjectFrames.RELOAD, w.item(), cam.getLocation());
+                    nextFireT = clock + w.reload() / 50f;
                     return;
                 }
+            }
+            if (!w.unlimited()) {
+                int left = ammoOf(w);
                 ammo.put(w.item(), left - 1);
                 if (left - 1 == 0 && w.consumable() && selected > 0) {
                     inventory.remove(selected - 1);        // objet consomme ($53D18)
@@ -1484,7 +1501,14 @@ public final class Main extends SimpleApplication {
             updateHealth();
             return;
         }
-        selected = slot;
+        if (slot != selected) {
+            fov.gs.data.HandWeapons.Weapon before = heldWeapon();
+            selected = slot;
+            fov.gs.data.HandWeapons.Weapon w = heldWeapon();
+            if (w != null && (before == null || before.item() != w.item())) {
+                scene.weaponSound(fov.gs.data.ObjectFrames.SELECT, w.item(), cam.getLocation());   // $4FD26
+            }
+        }
         equip();
         updateHealth();
     }
