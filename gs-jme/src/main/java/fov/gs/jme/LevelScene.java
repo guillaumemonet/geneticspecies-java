@@ -566,7 +566,8 @@ final class LevelScene {
             for (int f = ot.idleFirst(); f <= ot.idleLast(); f++) {
                 frames.add(f);
             }
-            float period = ot.loops() || ot.period() == 0 ? 1f / IDLE_FPS : Math.abs(ot.period()) / TICKS_PER_SECOND;
+            float period = ot.loops() || ot.period() == 0 ? framePeriod(ot.number(), 1f / IDLE_FPS)
+                    : Math.abs(ot.period()) / TICKS_PER_SECOND;
             pl.geometry().addControl(new SpriteAnim(frames, period, !ot.loops(), false));
         } else {
             setSpriteFrame(pl.geometry(), ot.number());
@@ -1015,7 +1016,7 @@ final class LevelScene {
                     frames.add(f);
                 }
                 frames.add(-1);   // puis disparait
-                pk.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
+                pk.geometry.addControl(new SpriteAnim(frames, framePeriod(ot.number(), 1f / DEATH_FPS), true, false));
             } else {
                 pk.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
@@ -2154,7 +2155,8 @@ final class LevelScene {
         node.attachChild(g);
         ObjectFrames.ObjectType ot = level.objects().objectType(p.type());
         if (ot.triggered()) {
-            Door door = new Door(frameMaterials(ot), a.add(b).multLocal(0.5f).addLocal(0, WALL_HEIGHT / 2, 0),
+            Door door = new Door(frameMaterials(ot), framePeriod(p.type(), 1f / DOOR_FPS),
+                    a.add(b).multLocal(0.5f).addLocal(0, WALL_HEIGHT / 2, 0),
                     level.objects().sound(ObjectFrames.SoundEvent.OPEN, p.type()),
                     level.objects().sound(ObjectFrames.SoundEvent.CLOSE, p.type()));
             for (int i = 0; i < p.panelWidth(); i++) {
@@ -2245,11 +2247,26 @@ final class LevelScene {
      * Animations permanentes : boucle (bit 3) ou intervalles aleatoires (bit 4). Une image
      * vide dans l'animation eteint l'objet (clignotement).
      */
+    /**
+     * Duree d'une image d'animation de l'objet {@code type} : +0x2C ticks de sa fiche, comme
+     * le fait le jeu pour tout objet anime ($55148) ; {@code fallback} si la fiche n'en donne pas.
+     */
+    private float framePeriod(int type, float fallback) {
+        try {
+            byte[] d = level.objects().descriptor(type);
+            int t = d == null ? 0 : d[0x2C] & 0xFF;
+            return t > 0 ? t / TICKS_PER_SECOND : fallback;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
     private void animate(Geometry g, ObjectFrames.ObjectType ot) {
         if (!ot.hasIdleAnimation() || ot.triggered()) {
             return;
         }
-        float period = ot.loops() ? 1f / IDLE_FPS : Math.abs(ot.period()) / TICKS_PER_SECOND;
+        float period = ot.loops() ? framePeriod(ot.number(), 1f / IDLE_FPS)
+                : Math.abs(ot.period()) / TICKS_PER_SECOND;
         if (g.getMesh() instanceof Quad) {
             // billboard : la taille du quad suit chaque image
             List<Integer> frames = new ArrayList<>();
@@ -2443,8 +2460,12 @@ final class LevelScene {
         /** Verrouillee par le script du niveau (bit 7 de +0x23 dans le jeu). */
         boolean locked;
 
-        Door(List<Material> frames, Vector3f center, int openSound, int closeSound) {
+        /** Duree d'une image d'ouverture (+0x2C de la fiche de la porte). */
+        private final float framePeriod;
+
+        Door(List<Material> frames, float framePeriod, Vector3f center, int openSound, int closeSound) {
             this.frames = frames;
+            this.framePeriod = framePeriod;
             this.center = center;
             this.openSound = openSound;
             this.closeSound = closeSound;
@@ -2465,7 +2486,7 @@ final class LevelScene {
         }
 
         private float duration() {
-            return frames.size() / DOOR_FPS;
+            return frames.size() * framePeriod;
         }
 
         /** Faux si la porte n'est pas fermee. */
@@ -2508,14 +2529,14 @@ final class LevelScene {
             int i;
             switch (state) {
                 case OPENING -> {
-                    i = Math.min(last, (int) (t * DOOR_FPS));
+                    i = Math.min(last, (int) (t / framePeriod));
                     if (t >= duration()) {
                         state = State.OPEN;
                         t = 0;
                     }
                 }
                 case CLOSING -> {
-                    i = Math.max(0, last - (int) (t * DOOR_FPS));
+                    i = Math.max(0, last - (int) (t / framePeriod));
                     if (t >= duration()) {
                         state = State.CLOSED;
                         i = 0;
