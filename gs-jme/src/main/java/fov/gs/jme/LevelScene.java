@@ -923,6 +923,8 @@ final class LevelScene {
         boolean taken;
         /** Pose par le joueur : on ne le reprend pas tant qu'il n'a pas quitte la case. */
         boolean dropped;
+        /** Pose par le joueur (echange) : garde dans l'etat du niveau. */
+        boolean placedByPlayer;
         int startCell;
     }
 
@@ -980,6 +982,7 @@ final class LevelScene {
         pk.startCell = -1;
         pk.taken = false;
         pk.dropped = true;
+        pk.placedByPlayer = true;
         pickups.add(pk);
     }
 
@@ -1519,7 +1522,8 @@ final class LevelScene {
      * niveau en $67E88 : portes verrouillees, objets detruits, objets lâches...).
      */
     record State(java.util.Set<Integer> locked, java.util.Set<Integer> unlocked, java.util.Set<Integer> destroyed,
-            java.util.Set<Integer> taken, Map<Integer, Integer> strips, Map<Integer, Integer> touch) {
+            java.util.Set<Integer> taken, Map<Integer, Integer> strips, Map<Integer, Integer> touch,
+            List<float[]> dropped) {
     }
 
     State snapshot() {
@@ -1542,7 +1546,14 @@ final class LevelScene {
                 taken.add(pk.startCell);
             }
         }
-        return new State(locked, unlocked, destroyed, taken, new HashMap<>(stripOverride), new HashMap<>(touchOverride));
+        List<float[]> dropped = new ArrayList<>();
+        for (Pickup pk : pickups) {
+            if (pk.placedByPlayer && !pk.taken) {
+                dropped.add(new float[]{pk.type.number(), pk.center.x, pk.center.z});
+            }
+        }
+        return new State(locked, unlocked, destroyed, taken, new HashMap<>(stripOverride), new HashMap<>(touchOverride),
+                dropped);
     }
 
     /** Remet un niveau dans l'etat ou on l'a laisse (sans sons ni animations). */
@@ -1584,6 +1595,12 @@ final class LevelScene {
         if (s.touch() != null) {
             for (Map.Entry<Integer, Integer> e : s.touch().entrySet()) {
                 setTouchEffect(e.getKey(), e.getValue());
+            }
+        }
+        if (s.dropped() != null) {
+            for (float[] d : s.dropped()) {
+                dropItem((int) d[0], new Vector3f(d[1], 0, d[2]));
+                pickups.get(pickups.size() - 1).dropped = false;
             }
         }
     }
@@ -2399,7 +2416,10 @@ final class LevelScene {
         pivot.attachChild(g);
         pivot.setLocalTranslation(x, 0, z);
         BillboardControl bc = new BillboardControl();
-        bc.setAlignment(BillboardControl.Alignment.AxialY);
+        // plan parallele a l'ecran, comme un moteur a lancer de rayons qui trace le sprite a la
+        // distance de son centre : un sprite decentre ne coupe plus les murs voisins en biais
+        // (vue toujours horizontale : equivalent a un axe vertical)
+        bc.setAlignment(BillboardControl.Alignment.Screen);
         pivot.addControl(bc);
         node.attachChild(pivot);
         return g;

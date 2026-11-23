@@ -74,6 +74,10 @@ final class GameSave {
                 p.setProperty(k + "contacts", s.touch().entrySet().stream().map(m -> m.getKey() + ":" + m.getValue())
                         .collect(Collectors.joining(",")));
             }
+            if (s.dropped() != null) {
+                p.setProperty(k + "poses", s.dropped().stream().map(d -> (int) d[0] + ":" + d[1] + ":" + d[2])
+                        .collect(Collectors.joining(",")));
+            }
             if (e.getValue().script() != null) {
                 p.setProperty(k + "script", Base64.getEncoder().encodeToString(e.getValue().script()));
             }
@@ -121,7 +125,8 @@ final class GameSave {
                         new HashSet<>(ints(p.getProperty(k + "deverrouillees", ""))),
                         new HashSet<>(ints(p.getProperty(k + "detruits", ""))),
                         new HashSet<>(ints(p.getProperty(k + "ramasses", ""))),
-                        pairs(p.getProperty(k + "murs", "")), pairs(p.getProperty(k + "contacts", "")));
+                        pairs(p.getProperty(k + "murs", "")), pairs(p.getProperty(k + "contacts", "")),
+                        dropped(p.getProperty(k + "poses", "")));
                 String script = p.getProperty(k + "script");
                 g.levels.put(lv, new LevelMemory(s, script == null ? null : Base64.getDecoder().decode(script)));
             } else if (name.startsWith("etape.")) {
@@ -141,6 +146,18 @@ final class GameSave {
         if (s != null && !s.isBlank()) {
             for (String t : s.split(",")) {
                 out.add(Integer.parseInt(t.trim()));
+            }
+        }
+        return out;
+    }
+
+    /** Objets poses : « type:x:z » separes par des virgules. */
+    private static List<float[]> dropped(String s) {
+        List<float[]> out = new java.util.ArrayList<>();
+        if (s != null && !s.isBlank()) {
+            for (String t : s.split(",")) {
+                String[] v = t.split(":");
+                out.add(new float[]{Integer.parseInt(v[0].trim()), Float.parseFloat(v[1]), Float.parseFloat(v[2])});
             }
         }
         return out;
