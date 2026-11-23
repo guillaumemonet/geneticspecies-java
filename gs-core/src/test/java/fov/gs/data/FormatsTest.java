@@ -523,9 +523,10 @@ class FormatsTest {
         PictureViewer viewer = PictureViewer.forStage(dir, '1');
         assertTrue(viewer != null, "Viewer1.Pictures");
         java.util.List<PictureViewer.Page> pagesEn = viewer.pages(PictureViewer.languageIndex("English"));
-        assertTrue(pagesEn.size() >= 3, pagesEn.size() + " pages");
+        // le nombre de pages depend de la langue (longueur des traductions) : 2 en anglais, 3 en francais
+        assertEquals(2, pagesEn.size());
         assertEquals(320, pagesEn.get(0).image().width());
-        assertEquals(pagesEn.size(), viewer.pages(PictureViewer.languageIndex("French")).size());
+        assertEquals(3, viewer.pages(PictureViewer.languageIndex("French")).size());
         assertTrue(PictureViewer.forStage(dir, '0') == null, "pas de briefing pour l'etape 0");
 
         // sequence de fin : 6 pages (la derniere « GAME OVER »), generique sur fond gris
