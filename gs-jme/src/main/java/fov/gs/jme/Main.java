@@ -88,6 +88,53 @@ public final class Main extends SimpleApplication {
      * (manuel : « hold up to 3 items », « default weapon always resides in the F1 position »).
      */
     private static final int INVENTORY_SLOTS = 2;
+    /** Modes de debogage (pas dans le jeu) : aucun degat ; tout l'inventaire du niveau. */
+    private boolean godMode = Boolean.getBoolean("gs.god");
+    private boolean giveAllMode;
+
+    /** Places d'objets : deux comme le jeu, sans limite apres « give all ». */
+    private int slotLimit() {
+        return giveAllMode ? 64 : INVENTORY_SLOTS;
+    }
+
+    private void toggleGod() {
+        godMode = !godMode;
+        showMessage(godMode ? "god mode on" : "god mode off");
+        System.out.println("Mode dieu : " + (godMode ? "actif" : "coupe"));
+    }
+
+    /**
+     * « give all » : sante pleine, tous les objets d'inventaire du niveau (armes et cartes,
+     * objets 0xE0 + n presents dans LevelNN.Objects, sauf la capsule bioshifter), munitions
+     * au maximum, tous les objets permis au corps, inventaire sans limite (molette : choisir).
+     */
+    private void giveAll() {
+        giveAllMode = true;
+        health = maxHealth;
+        bodyItems = 0xFFFFFFFFL;
+        for (int n = 0; n < 32; n++) {
+            int type = fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT + n;
+            if (n == BIOSHIFTER_POD || n == bodyWeapon || inventory.contains(type)
+                    || !level.objects().exists(type) || !level.objects().visible(type)) {
+                continue;
+            }
+            inventory.add(type);
+        }
+        for (int n = 0; n < 32; n++) {
+            ammo.put(n, 0x7CFF);
+        }
+        cheatAmmo = true;
+        updateHealth();
+        showMessage("give all");
+        System.out.println("Give all : " + inventory.size() + " objets");
+    }
+
+    /** Molette : emplacement suivant ou precedent (utile apres « give all »). */
+    private void cycleSlot(int step) {
+        int n = inventory.size() + 1;
+        select(Math.floorMod(selected + step, n));
+    }
+
     /** Une partie a ete enregistree par un point de controle ou une capsule : la mort y ramene. */
     private boolean checkpointSaved;
     private final List<Integer> inventory = new ArrayList<>();
@@ -296,6 +343,15 @@ public final class Main extends SimpleApplication {
 
         @Override
         public int input(fov.gs.data.GameMenus.Page page, String text) {
+            if (text.equals("god") || text.equals("giveall")) {
+                menu.close();                          // codes du moteur, pas du jeu
+                if (text.equals("god")) {
+                    toggleGod();
+                } else {
+                    giveAll();
+                }
+                return -1;
+            }
             int index = gameMenus.codes().indexOf(text);
             if (index < 0) {
                 System.out.println("Code inconnu : « " + text + " »");
@@ -937,6 +993,22 @@ public final class Main extends SimpleApplication {
                 }
             }
         }, "Plan", "PlanPlus", "PlanMoins", "Ctrl");
+        // debogage : F11 mode dieu, F12 give all ; molette : objet suivant / precedent
+        inputManager.addMapping("Dieu", new KeyTrigger(KeyInput.KEY_F11));
+        inputManager.addMapping("ToutDonner", new KeyTrigger(KeyInput.KEY_F12));
+        inputManager.addMapping("ObjetSuivant", new com.jme3.input.controls.MouseAxisTrigger(com.jme3.input.MouseInput.AXIS_WHEEL, true));
+        inputManager.addMapping("ObjetPrecedent", new com.jme3.input.controls.MouseAxisTrigger(com.jme3.input.MouseInput.AXIS_WHEEL, false));
+        inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            if (!pressed || outro != null) {
+                return;
+            }
+            switch (name) {
+                case "Dieu" -> toggleGod();
+                case "ToutDonner" -> giveAll();
+                case "ObjetSuivant" -> cycleSlot(1);
+                default -> cycleSlot(-1);
+            }
+        }, "Dieu", "ToutDonner", "ObjetSuivant", "ObjetPrecedent");
         // pause (F10) avec le texte de l'executable ; regarder derriere soi (antislash, tenue)
         inputManager.addMapping("Pause", new KeyTrigger(KeyInput.KEY_F10), new KeyTrigger(KeyInput.KEY_PAUSE));
         inputManager.addMapping("Derriere", new KeyTrigger(KeyInput.KEY_BACKSLASH));
@@ -1071,7 +1143,10 @@ public final class Main extends SimpleApplication {
             String c = System.getProperty("gs.code");                // essais : code tape dans « level code »
             applyCode(gameMenus.codes().indexOf(c), c);
         }
-                if (Boolean.getBoolean("gs.laser")) {
+                if (Boolean.getBoolean("gs.giveall")) {
+            giveAll();
+        }
+        if (Boolean.getBoolean("gs.laser")) {
             prefs.set("laser sight:", "laser sight on");            // essais : viseur laser (non enregistre)
         }
                 if (Boolean.getBoolean("gs.map") && mapOverlay != null) {
@@ -1568,6 +1643,9 @@ public final class Main extends SimpleApplication {
         if (cheatGod && !by.equals("script") && !by.startsWith("contact")) {
             return;                                    // code « fullcircle »
         }
+        if (godMode) {
+            return;                                    // mode dieu : aucun degat
+        }
         health = Math.max(0, health - damage);
         System.out.printf(Locale.ROOT, "Touche par %s : -%d, sante %d%n", by, damage, health);
         updateHealth();
@@ -1591,7 +1669,7 @@ public final class Main extends SimpleApplication {
         String rounds = w == null ? "" : w.unlimited() ? " (illimite)" : " (" + ammoOf(w) + " coups)";
         healthText.setText("Sante : " + health + "/" + maxHealth + "   Energie : " + energy + "   En main ["
                 + (selected + 1) + "] : " + hand + rounds + "   Inventaire (" + inventory.size() + "/"
-                + INVENTORY_SLOTS + ") : " + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
+                + slotLimit() + ") : " + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
         healthText.setColor(health > maxHealth * 3 / 10 ? ColorRGBA.Green : ColorRGBA.Orange);
         if (hudView != null) {
             List<Integer> items = new ArrayList<>();
@@ -1599,7 +1677,11 @@ public final class Main extends SimpleApplication {
             for (int t : inventory) {
                 items.add(t - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT);
             }
-            hudView.update(health, maxHealth, w == null || w.unlimited() || !ammoDisplay ? -1 : ammoOf(w), items, selected);
+            // au plus 4 icones sur le bord droit (inventaire sans limite apres « give all »)
+            int first = Math.max(0, Math.min(selected - 1, items.size() - 4));
+            List<Integer> shown = items.subList(first, Math.min(items.size(), first + 4));
+            hudView.update(health, maxHealth, w == null || w.unlimited() || !ammoDisplay ? -1 : ammoOf(w), shown,
+                    selected - first);
         }
     }
 
@@ -1644,7 +1726,7 @@ public final class Main extends SimpleApplication {
                     itemEvent = item + 1;
                     break;
                 }
-                if (inventory.size() >= INVENTORY_SLOTS) {
+                if (inventory.size() >= slotLimit()) {
                     return false;
                 }
                 inventory.add(t.number());
@@ -2531,7 +2613,7 @@ public final class Main extends SimpleApplication {
             return;
         }
         LevelScene.Pickup under = slot > 0 ? scene.itemUnder(cam.getLocation()) : null;
-        if (under != null && inventory.size() >= INVENTORY_SLOTS && slot <= inventory.size()) {
+        if (under != null && inventory.size() >= slotLimit() && slot <= inventory.size()) {
             // echange ($4FCD4) : F2 / F3 au-dessus d'un objet le prend a la place de celui
             // de l'emplacement, qui est pose au sol
             int item = under.type.number() - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT;
