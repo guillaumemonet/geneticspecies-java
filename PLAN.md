@@ -99,7 +99,13 @@ ejection (routine introuvable par le corps courant $5637E ni par les degats).
    `ATTACK_RANGE`, `ATTACK_DELAY`, `WANDER_SPEED`, `STUN_SECONDS`.
 5. **Ennemi étourdi teinté de bleu** (P).
 
-## Lot 4 — Monde et rendu (M)
+## Lot 4 — Monde et rendu (M) — fait en grande partie (ff2d7ad a adf356a)
+
+Fait : cadences +0x2C (objets, eclats, portes), objets poses conserves, sprites paralleles a
+l'ecran, sons communs des menus et de la pause, sol reflechissant du niveau 12 (+0x56).
+Verifie sans effet visible : defilement sol / plafond (+0x4C-0x5E : vitesses nulles dans les
+19 niveaux ; seul +0x5A decale une texture aux niveaux 11 et 39), +0x4A identique partout.
+Reste : +0x60 (6 au niveau 05), +0x62, +0x68, entree 6 de Map, 0x578 de StageNN.
 
 1. **Cadences d'animation** (P) : partout l'octet +0x2C ($55132). Concerne les poses des
    ennemis, les portes (`DOOR_FPS`, `DOOR_OPEN_SECONDS`), les objets au repos et les murs
