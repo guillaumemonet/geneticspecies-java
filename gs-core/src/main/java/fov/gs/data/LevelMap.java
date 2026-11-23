@@ -432,8 +432,20 @@ public final class LevelMap {
 
     /** Sons communs de l'en-tete, copies en $5651E-$5652B et joues sans position ($52428). */
     public enum CommonSound {
-        /** +0x71 : ouverture d'un ecran de menu ($5A4A8). */
+        /** +0x71 : trace d'un ecran de menu ($5A4A8). */
         MENU(0x71),
+        /** +0x6C : ouverture des menus ($52C50). */
+        MENU_OPEN(0x6C),
+        /** +0x6F : deplacement du curseur des menus ($5A724). */
+        MENU_MOVE(0x6F),
+        /** +0x70 : element valide ($5A76C). */
+        MENU_SELECT(0x70),
+        /** +0x72 : fermeture des menus ($52C96). */
+        MENU_CLOSE(0x72),
+        /** +0x77 : pause ($4F9D6). */
+        PAUSE(0x77),
+        /** +0x78 : fin de la pause ($4FA76). */
+        RESUME(0x78),
         /** +0x6F : depart de l'ascenseur ($5BCC0). */
         LIFT(0x6F),
         /** +0x74 : lancement de la sonde ($50BA6). */

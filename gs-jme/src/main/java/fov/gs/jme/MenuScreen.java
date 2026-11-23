@@ -44,6 +44,14 @@ final class MenuScreen {
         /** Un ecran s'affiche (ecran 34 : plan de la station dessous). */
         default void shown(GameMenus.Page page) {
         }
+
+        /** Le curseur change d'element ($5A724). */
+        default void moved() {
+        }
+
+        /** Un element est valide ($5A76C). */
+        default void validated() {
+        }
     }
 
     /** Entree selectionnable d'un ecran. */
@@ -201,6 +209,7 @@ final class MenuScreen {
             return;
         }
         selected = Math.floorMod(selected + step, entries.size());
+        actions.moved();
         render();
     }
 
@@ -225,6 +234,7 @@ final class MenuScreen {
     }
 
     private void activate(Entry e) {
+        actions.validated();
         if (e == null) {
             back();
             return;

@@ -187,8 +187,8 @@ public final class Main extends SimpleApplication {
         if (menu == null || outro != null || briefing != null || anim != null) {
             return;
         }
+        playCommon(LevelMap.CommonSound.MENU_OPEN);
         menu.open(index);
-        playCommon(LevelMap.CommonSound.MENU);
         if (backdrop != null) {
             backdrop.show(true);
         }
@@ -328,7 +328,18 @@ public final class Main extends SimpleApplication {
         }
 
         @Override
+        public void moved() {
+            playCommon(LevelMap.CommonSound.MENU_MOVE);
+        }
+
+        @Override
+        public void validated() {
+            playCommon(LevelMap.CommonSound.MENU_SELECT);
+        }
+
+        @Override
         public void shown(fov.gs.data.GameMenus.Page page) {
+            playCommon(LevelMap.CommonSound.MENU);
             // « view area blueprint » ($5BB0A) : plan de la station, niveau courant qui pulse
             if (page.index() == fov.gs.data.GameMenus.BLUEPRINT && stage != null) {
                 if (liftScreen == null) {
@@ -345,6 +356,7 @@ public final class Main extends SimpleApplication {
 
         @Override
         public void closed() {
+            playCommon(LevelMap.CommonSound.MENU_CLOSE);
             menuCloseT = -1;
             if (liftScreen != null && liftMenu == null) {
                 liftScreen.hide();
@@ -1411,12 +1423,14 @@ public final class Main extends SimpleApplication {
             }
             String t = exeTexts == null ? null : exeTexts.find("pause");
             setMessage(t == null ? "- pause -" : t, infoTable());
+            playCommon(LevelMap.CommonSound.PAUSE);
             flyCam.setEnabled(false);
             if (backdrop != null) {
                 backdrop.show(true);
             }
         } else {
             setMessage("", -1);
+            playCommon(LevelMap.CommonSound.RESUME);
             flyCam.setEnabled(true);
             if (backdrop != null) {
                 backdrop.show(false);
