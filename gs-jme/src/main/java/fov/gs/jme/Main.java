@@ -135,6 +135,10 @@ public final class Main extends SimpleApplication {
     private boolean switchUsed;
     private BitmapText messageText;
     private float messageT;
+    /** Duree minimale d'un message ponctuel devant un message repete en boucle. */
+    private static final float MESSAGE_HOLD = 3f;
+    private float messageShownAt = -100f;
+    private final java.util.Map<Integer, Float> lastRequest = new java.util.HashMap<>();
     private final java.util.Set<Integer> reportedActions = new java.util.HashSet<>();
     /** Corps incarne : numero 1 = ennemi 0x900 (en-tete du niveau +0x48). */
     private int body;
@@ -1270,13 +1274,22 @@ public final class Main extends SimpleApplication {
         @Override
         public void message(int number, int table) {
             String text = stage == null ? null : stage.message(number);
-            if (text != null && !text.isEmpty()) {
-                if (!text.equals(messageText.getText())) {
-                    System.out.println("Message " + number + " : " + text.replace('\n', ' '));
-                }
-                messageText.setText(text);
-                messageT = 6f;
+            if (text == null || text.isEmpty()) {
+                return;
             }
+            // un message redemande a chaque image (boucle « tant que » d'un briefing) ne
+            // recouvre pas un message ponctuel affiche depuis moins de MESSAGE_HOLD secondes
+            boolean continuous = clock - lastRequest.getOrDefault(number, -1f) < 0.25f;
+            lastRequest.put(number, clock);
+            if (!text.equals(messageText.getText())) {
+                if (continuous && clock - messageShownAt < MESSAGE_HOLD) {
+                    return;
+                }
+                System.out.println("Message " + number + " : " + text.replace('\n', ' '));
+                messageShownAt = clock;
+            }
+            messageText.setText(text);
+            messageT = 6f;
         }
 
         @Override
