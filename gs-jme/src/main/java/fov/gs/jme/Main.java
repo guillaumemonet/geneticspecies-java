@@ -847,7 +847,7 @@ public final class Main extends SimpleApplication {
             System.err.println("Police de l'interface illisible : " + e.getMessage());
         }
 
-        showLevel(level);
+        showLevel(level, Integer.getInteger("gs.arrivee", 0));   // essais : cabine d'arrivee
         String camProp = System.getProperty("gs.cam");
         if (camProp != null) {
             cam.setLocation(parseVec(camProp));
@@ -1103,8 +1103,9 @@ public final class Main extends SimpleApplication {
                 use();
                 scene.update(cam.getLocation(), 0f);
             }
-            for (int i = 0; i < Integer.parseInt(liftProp); i++) {
-                use();
+            if (liftMenu != null) {
+                liftChoice = Math.min(Integer.parseInt(liftProp), liftMenu.size() - 1);
+                System.out.println("Essai : destination " + liftChoice + " sur " + liftMenu);
             }
             takeLift();
         }
