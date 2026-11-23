@@ -2363,6 +2363,32 @@ final class LevelScene {
      * Le centre du joueur peut-il etre dans la case (x, z) ? Grille, objets solides (case et
      * 4 voisines) et portes qui ne sont pas grandes ouvertes.
      */
+    LevelMap levelMap() {
+        return level.map();
+    }
+
+    /** Cases bloquees qui changent : objets solides et portes fermees (pour la physique). */
+    java.util.Set<Integer> dynamicBlockedCells() {
+        java.util.Set<Integer> out = new java.util.HashSet<>(solidCells.keySet());
+        for (Door d : doors) {
+            if (!d.isPassable()) {
+                out.addAll(d.blocked);
+            }
+        }
+        return out;
+    }
+
+    /** Ennemis vivants. */
+    List<EnemyActor> livingEnemies() {
+        List<EnemyActor> out = new ArrayList<>();
+        for (Target t : targets) {
+            if (t instanceof EnemyActor e && e.alive()) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
     boolean isWalkable(int x, int z) {
         if (!level.map().isWalkable(x, z)) {
             return false;

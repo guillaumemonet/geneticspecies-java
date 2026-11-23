@@ -159,6 +159,7 @@ public final class Main extends SimpleApplication {
     private GlyphPainter glyphs;
     private MenuScreen menu;
     private final Preferences prefs = new Preferences(Preferences.defaultFile());
+    private PhysicsLevel physics;
     /** Plan portable (Verr. Maj) et cases connues de chaque niveau visite. */
     private MapOverlay mapOverlay;
     private final java.util.Map<String, byte[]> knownCells = new java.util.HashMap<>();
@@ -797,6 +798,14 @@ public final class Main extends SimpleApplication {
 
         movement = new PlayerMovement(cam, scene);
         movement.register(inputManager);
+        if (!"off".equals(System.getProperty("gs.physique"))) {
+            // collisions du joueur par le moteur physique de jME (Bullet)
+            com.jme3.bullet.BulletAppState bullet = new com.jme3.bullet.BulletAppState();
+            stateManager.attach(bullet);
+            physics = new PhysicsLevel(bullet.getPhysicsSpace(), PlayerMovement.RADIUS);
+            physics.setScene(scene);
+            movement.setPhysics(physics);
+        }
         applyBodySpeeds();
         inputManager.addMapping("Ouvrir", new KeyTrigger(KeyInput.KEY_SPACE), new KeyTrigger(KeyInput.KEY_E));
         inputManager.addMapping("NiveauSuivant", new KeyTrigger(KeyInput.KEY_PGDN));
@@ -1157,6 +1166,9 @@ public final class Main extends SimpleApplication {
         if (movement != null) {
             movement.setScene(scene);
             applyBodySpeeds();
+            if (physics != null) {
+                physics.setScene(scene);
+            }
         }
         int strength = 100;
         try {
@@ -2569,6 +2581,11 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleUpdate(float tpf) {
+        if (physics != null && movement != null && !probing) {
+            movement.afterPhysics();                   // la simulation a tourne avant cette image
+            physics.stop();                            // le pas de cette image est fixe plus loin
+            physics.sync();
+        }
         // souris : recapturee des qu'aucun ecran ne la libere (perte du focus de la fenetre...)
         boolean freeCursor = paused || menu != null && menu.isOpen();
         if (!freeCursor && inputManager.isCursorVisible() && !Boolean.getBoolean("gs.fly")) {

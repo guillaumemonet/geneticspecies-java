@@ -12,6 +12,7 @@ dependencies {
     implementation("org.jmonkeyengine:jme3-desktop:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-lwjgl3:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-effects:$jmeVersion") // FilterPostProcessor
+    implementation("org.jmonkeyengine:jme3-jbullet:$jmeVersion") // physique (Bullet en Java pur)
 }
 
 application {
