@@ -461,6 +461,11 @@ public final class Main extends SimpleApplication {
                     listener.setVolume(volumeFactor());
                 }
             }
+            case "brightness:" -> {
+                if (shadeFilter != null) {
+                    shadeFilter.setBrightness("default".equals(value) ? 0f : Float.parseFloat(value));
+                }
+            }
             case "always run:" -> {
                 if (movement != null) {
                     movement.setAlwaysRun(value.endsWith("on"));
@@ -1161,6 +1166,9 @@ public final class Main extends SimpleApplication {
         }
         if (messageView != null) {
             messageView.setLevel(lvl.alpha(), lvl.palette());
+        }
+        if (shadeFilter != null && prefs.get("brightness:") != null) {
+            applySetting("brightness:", prefs.get("brightness:"));     // nouveau filtre a chaque niveau
         }
         if (backdrop != null) {
             backdrop.setLevel(lvl.alpha(), lvl.palette(), lvl.map().menuBackdropTable());

@@ -104,6 +104,7 @@ final class ShadeFilter extends Filter {
         material = new Material(manager, "fov/gs/jme/Shade.j3md");
         material.setTexture("ShadeTable", table);
         material.setFloat("MaxDistance", maxDistance());
+        material.setFloat("Brightness", brightness);
         material.setVector2("FrustumNearFar", new Vector2f(vp.getCamera().getFrustumNear(),
                 vp.getCamera().getFrustumFar()));
     }
@@ -116,6 +117,16 @@ final class ShadeFilter extends Filter {
             buf.put((byte) f[0]).put((byte) f[1]).put((byte) f[2]).put((byte) 0xFF);
         }
         buf.flip();
+    }
+
+    private float brightness;
+
+    /** Reglage « brightness » des menus (-48 a 48, 0 = default). */
+    void setBrightness(float b) {
+        brightness = b;
+        if (material != null) {
+            material.setFloat("Brightness", b);
+        }
     }
 
     /** Nouvelle courbe (un script change l'eclairage du niveau, actions 25 et 26). */
