@@ -74,20 +74,30 @@ public final class Outro {
         Bytes.require(d, 0, 12, "en-tete de LevelFE.Objects");
         int size = Bytes.s32(d, 0);
         int blocks = Bytes.s32(d, 4);
-        if (size != d.length || blocks <= CREDIT_BLOCKS || blocks > 64) {
-            throw new GsFormatException("LevelFE.Objects : taille " + size + " pour " + d.length
+        if (size != d.length || blocks < 1 || blocks > 64) {
+            throw new GsFormatException("sequence de pages : taille " + size + " pour " + d.length
                     + " octets, " + blocks + " blocs");
         }
-        Bytes.require(d, 12, blocks * BLOCK, "blocs de LevelFE.Objects");
+        Bytes.require(d, 12, blocks * BLOCK, "blocs de la sequence");
+        // generique : les 5 derniers blocs, reconnus a leurs durees qui ne sont pas des durees
+        // (LevelFE.Objects) ; Gs-Foreword.Dat et Gs-Intro.Dat n'ont que des pages
+        boolean hasCredits = blocks > CREDIT_BLOCKS
+                && Bytes.s32(d, 12 + (blocks - CREDIT_BLOCKS) * BLOCK + 0x28300) == 0
+                && Bytes.s32(d, 12 + (blocks - CREDIT_BLOCKS) * BLOCK + 0x28304) == 0;
+        int pageBlocks = hasCredits ? blocks - CREDIT_BLOCKS : blocks;
         List<Page> pages = new ArrayList<>();
-        for (int b = 0; b <= blocks - CREDIT_BLOCKS - 1; b++) {
+        for (int b = 0; b < pageBlocks; b++) {
             int o = 12 + b * BLOCK;
             pages.add(new Page(planar(d, o, WIDTH, PAGE_HEIGHT, 8, PLANE), rgb(d, o + 0x28000, 256),
                     Bytes.s32(d, o + 0x28300), Bytes.s32(d, o + 0x28304), Bytes.s32(d, o + 0x28308)));
         }
-        int c = 12 + (blocks - CREDIT_BLOCKS) * BLOCK;
-        IndexedImage credits = planar(d, c, WIDTH, CREDITS_HEIGHT, CREDIT_PLANES, CREDIT_PLANE);
-        int[] creditsPalette = rgb(d, c + CREDIT_PLANES * CREDIT_PLANE, 1 << CREDIT_PLANES);
+        IndexedImage credits = null;
+        int[] creditsPalette = new int[0];
+        if (hasCredits) {
+            int c = 12 + (blocks - CREDIT_BLOCKS) * BLOCK;
+            credits = planar(d, c, WIDTH, CREDITS_HEIGHT, CREDIT_PLANES, CREDIT_PLANE);
+            creditsPalette = rgb(d, c + CREDIT_PLANES * CREDIT_PLANE, 1 << CREDIT_PLANES);
+        }
         int musicStart = 12 + blocks * BLOCK;
         byte[] music = java.util.Arrays.copyOfRange(d, musicStart, d.length);
         return new Outro(List.copyOf(pages), credits, creditsPalette, music);
@@ -128,7 +138,18 @@ public final class Outro {
         return pages;
     }
 
-    /** Bande du generique, 640x2048, 32 couleurs. */
+    /** Vrai si la sequence a un generique defilant (sequence de fin). */
+    public boolean hasCredits() {
+        return credits != null;
+    }
+
+    /** Prologue (Gs-Foreword.Dat) ou pages de titre (Gs-Intro.Dat) ; null s'il manque. */
+    public static Outro readIfPresent(Path dataDir, String name) throws IOException {
+        Path p = dataDir.resolve(name);
+        return Files.exists(p) ? read(p) : null;
+    }
+
+    /** Bande du generique, 640x2048, 32 couleurs ; null sans generique. */
     public IndexedImage credits() {
         return credits;
     }

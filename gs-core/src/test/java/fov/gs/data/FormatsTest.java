@@ -519,6 +519,23 @@ class FormatsTest {
             }
         }
 
+        // ouverture : prologue (4 pages) et titre (10 pages) sans generique, animation CDXL
+        Outro foreword = Outro.readIfPresent(dir, "Gs-Foreword.Dat");
+        assertEquals(4, foreword.pages().size());
+        assertFalse(foreword.hasCredits());
+        assertEquals(10, Outro.readIfPresent(dir, "Gs-Intro.Dat").pages().size());
+        try (Cdxl anim = Cdxl.open(dir)) {
+            assertTrue(anim != null, "GS-Anim*.SPL");
+            assertEquals(4214, anim.frameCount());
+            Cdxl.Frame f = anim.frame(300);
+            assertEquals(275, f.width());
+            assertEquals(140, f.height());
+            assertEquals(1770, f.audio().length);
+            assertEquals(301, f.number());
+            Cdxl.Frame last = anim.frame(anim.frameCount() - 1);
+            assertEquals(4214, last.number());
+        }
+
         // briefings d'etape : pages 320 x 256 par langue (anglais = 3, francais = 5)
         PictureViewer viewer = PictureViewer.forStage(dir, '1');
         assertTrue(viewer != null, "Viewer1.Pictures");

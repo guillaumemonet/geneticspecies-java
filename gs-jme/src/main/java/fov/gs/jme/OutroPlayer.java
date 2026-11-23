@@ -53,7 +53,7 @@ final class OutroPlayer {
         this.done = done;
         List<Outro.Page> pages = outro.pages();
         for (int i = 0; i < pages.size(); i++) {
-            if (i == pages.size() - 1) {
+            if (i == pages.size() - 1 && outro.hasCredits()) {
                 Texture2D credits = Textures.picture(outro.credits(), outro.creditsPalette());
                 float scroll = (Outro.CREDITS_HEIGHT - CREDITS_WINDOW) / CREDITS_SPEED;
                 steps.add(new Step(credits, CREDITS_FADE, scroll, CREDITS_FADE, true));
