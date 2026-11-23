@@ -80,6 +80,7 @@ final class Sounds {
         ab.updateData(buf);
         AudioNode n = new AudioNode(ab, new AudioKey("genetic-species-son-" + sound));
         n.setPositional(true);
+        n.setReverbEnabled(true);                      // reverberation de l'environnement (Main)
         n.setRefDistance(REF_DISTANCE);
         n.setMaxDistance(MAX_DISTANCE);
         n.setVolume(info.volume() / 256f);
