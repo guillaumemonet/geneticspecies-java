@@ -145,6 +145,37 @@ final class PlayerMovement implements ActionListener {
         forward = hold;
     }
 
+    /** Collisions par le moteur physique de jME (null : grille seule). */
+    private PhysicsLevel physics;
+
+    void setPhysics(PhysicsLevel p) {
+        physics = p;
+    }
+
+    /** Apres la simulation physique : la camera suit le personnage. */
+    void afterPhysics() {
+        if (physics == null || flying) {
+            return;
+        }
+        Vector3f c = cam.getLocation();
+        if (lastApplied == null || FastDistance.flat(c, lastApplied) > 0.25f) {
+            physics.teleport(c);                         // la camera a ete deplacee par le jeu
+            lastApplied = new Vector3f(c.x, 0, c.z);
+            return;
+        }
+        Vector3f p = physics.position();
+        cam.setLocation(new Vector3f(p.x, c.y, p.z));
+        lastApplied = new Vector3f(p.x, 0, p.z);
+    }
+
+    private Vector3f lastApplied;
+
+    private static final class FastDistance {
+        static float flat(Vector3f a, Vector3f b) {
+            return (float) Math.hypot(a.x - b.x, a.z - b.z);
+        }
+    }
+
     void update(float tpf) {
         if (!flying) {
             // vue toujours horizontale, comme le jeu : la souris ne fait que tourner
@@ -156,6 +187,9 @@ final class PlayerMovement implements ActionListener {
         float f = (forward ? 1 : 0) - (back ? 1 : 0);
         float s = (right ? 1 : 0) - (left ? 1 : 0);
         if (f == 0 && s == 0) {
+            if (physics != null) {
+                physics.walk(cam.getLocation(), Vector3f.ZERO);
+            }
             return;
         }
         Vector3f dir = cam.getDirection().clone();
@@ -169,6 +203,11 @@ final class PlayerMovement implements ActionListener {
         side.y = 0;
         Vector3f move = dir.normalizeLocal().multLocal(f).addLocal(side.normalizeLocal().multLocal(s));
         if (move.lengthSquared() < 1e-6f) {
+            return;
+        }
+        if (physics != null) {
+            // le personnage physique glisse le long des murs et des obstacles
+            physics.walk(cam.getLocation(), move.normalizeLocal().multLocal(running || alwaysRun ? runSpeed : walkSpeed));
             return;
         }
         move.normalizeLocal().multLocal((running || alwaysRun ? runSpeed : walkSpeed) * tpf);
