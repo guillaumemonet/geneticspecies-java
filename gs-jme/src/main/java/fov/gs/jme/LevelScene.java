@@ -302,11 +302,13 @@ final class LevelScene {
     /**
      * Face du cote {@code d} de la cellule pleine (x, z).
      *
-     * <p>Les bandes d'une texture se suivent dans le sens des X ou Z croissants, quel que
-     * soit le cote d'ou l'on regarde : les deux murs d'un couloir du niveau 01 (x = 118 et
-     * x = 123) portent les bandes 84, 85, 86, 87 dans le meme sens. Pour que les
-     * inscriptions se lisent des deux cotes, la texture est inversee sur les faces ouest et
-     * sud (verifie : « DOOR SEAL » se lit sur une face nord et sur une face est).
+     * <p>Une case montre toujours SA bande (octet bas de la case) : les concepteurs posent
+     * des bandes isolees ou repetees comme des carreaux (cabine d'ascenseur du niveau 02 :
+     * fd fd, fb fb ; la texture 62 n'a de dessin que dans sa bande 3). Les colonnes suivent
+     * les coordonnees du monde sur toutes les faces, comme un lancer de rayons : une suite
+     * de bandes 84 a 87 reste continue des deux cotes d'un couloir, lue a l'endroit sur les
+     * faces nord et est (« DOOR SEAL »), en miroir sur les faces sud et ouest. L'ancienne
+     * inversion (1 - u) gardait le texte lisible mais affichait la bande 3 - k.
      */
     private static void addWallFace(MeshBuilder mb, int x, int z, int[] d, float u0, float u1) {
         float h = WALL_HEIGHT;
@@ -320,16 +322,16 @@ final class LevelScene {
             b = new Vector3f(x, 0, z);
             ua = u0;
             ub = u1;
-        } else if (d[1] == 1) {    // face sud (z = z+1), normale +Z : texture inversee
+        } else if (d[1] == 1) {    // face sud (z = z+1), normale +Z : colonnes en miroir
             a = new Vector3f(x, 0, z + 1);
             b = new Vector3f(x + 1, 0, z + 1);
-            ua = 1f - u1;
-            ub = 1f - u0;
-        } else if (d[0] == -1) {   // face ouest (x = x), normale -X : texture inversee
+            ua = u1;
+            ub = u0;
+        } else if (d[0] == -1) {   // face ouest (x = x), normale -X : colonnes en miroir
             a = new Vector3f(x, 0, z);
             b = new Vector3f(x, 0, z + 1);
-            ua = 1f - u1;
-            ub = 1f - u0;
+            ua = u1;
+            ub = u0;
         } else {                   // face est (x = x+1), normale +X
             a = new Vector3f(x + 1, 0, z + 1);
             b = new Vector3f(x + 1, 0, z);
@@ -413,6 +415,36 @@ final class LevelScene {
 
     // ---------------------------------------------------------------- sprites
 
+    /**
+     * Objet invisible mais destructible : les quatre 0x21 qui entourent la citerne 0x36 du
+     * niveau 01 en sont la coque ; leur sequence de destruction (0x22-0x32) est la boule de
+     * feu, declenchee par le souffle de la citerne ($555F0). Cache jusqu'a sa destruction.
+     */
+    private void hiddenTarget(Node node, LevelMap.Placement p, ObjectFrames.ObjectType ot) {
+        if (ot.strength() <= 0 || ot.destroyFirst() <= 0 || ot.destroyLast() < ot.destroyFirst()) {
+            return;
+        }
+        Geometry g = billboard(node, ot.destroyFirst(), p.column() + 0.5f, p.row() + 0.5f);
+        if (g == null) {
+            return;
+        }
+        g.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        Target t = new Target();
+        t.geometry = g;
+        t.number = p.type();
+        t.center = new Vector3f(p.column() + 0.5f, 0, p.row() + 0.5f);
+        t.radius = 0.5f;
+        t.hp = ot.strength();
+        t.startCell = p.row() * LevelMap.WIDTH + p.column();
+        t.destroyFirst = ot.destroyFirst();
+        t.destroyLast = ot.destroyLast();
+        t.cells.addAll(lastSolid);
+        t.hidden = true;
+        t.shootable = ot.shootable();
+        t.blastable = ot.blastable();
+        targets.add(t);
+    }
+
     private Node sprites() {
         Node node = new Node("sprites");
         ObjectFrames of = level.objects();
@@ -434,6 +466,7 @@ final class LevelScene {
             }
             if (!of.visible(type)) {
                 invisibleObjects++;
+                hiddenTarget(node, p, of.objectType(type));
                 continue;
             }
             ObjectFrames.ObjectType ot = of.objectType(type);
@@ -467,6 +500,8 @@ final class LevelScene {
                 t.destroyFirst = ot.destroyFirst();
                 t.destroyLast = ot.destroyLast();
                 t.cells.addAll(lastSolid);
+                t.shootable = ot.shootable();
+                t.blastable = ot.blastable();
                 targets.add(t);
             }
             objects++;
@@ -614,6 +649,11 @@ final class LevelScene {
         int startCell;
         /** Temps depuis la destruction, -1 tant qu'elle tient. */
         float deadT = -1;
+        /** Objet invisible tant qu'il tient (coque, piece d'un decor). */
+        boolean hidden;
+        /** Bits 4 et 2 de +0x25 : touche par les tirs, par les souffles (ennemis : les deux). */
+        boolean shootable = true;
+        boolean blastable = true;
 
         boolean alive() {
             return deadT < 0;
@@ -730,8 +770,8 @@ final class LevelScene {
     }
 
     /**
-     * Passage en alerte : l'ennemi lance son cri (son d'evenement 1 de sa fiche, l'« appel »)
-     * une seule fois ; le tir, lui, joue le son de son projectile.
+     * Passage en alerte : l'ennemi lance son cri (evenement d0=5 de sa fiche, $57D68) une
+     * seule fois ; le tir, lui, joue le son de depart de son projectile.
      */
     private void alert(EnemyActor e) {
         if (e.alerted || !e.canAttack) {
@@ -739,7 +779,7 @@ final class LevelScene {
         }
         e.alerted = true;
         if (sounds != null) {
-            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.ACTION, e.number), e.center);
+            sounds.play(level.objects().sound(ObjectFrames.CRY, e.number), e.center);
         }
     }
 
@@ -892,7 +932,7 @@ final class LevelScene {
             ObjectFrames.ObjectType ot = pk.type;
             boolean item = ot.itemClass() == ObjectFrames.ObjectType.ITEM;
             if (sounds != null) {
-                sounds.play(level.objects().sound(item ? ObjectFrames.SoundEvent.ACTION
+                sounds.play(level.objects().sound(item ? ObjectFrames.SoundEvent.PICKUP
                         : ObjectFrames.SoundEvent.DESTROY, ot.number()), pk.center);
             }
             pk.geometry.removeControl(SpriteAnim.class);
@@ -1131,7 +1171,7 @@ final class LevelScene {
         Target best = null;
         float bestT = wall;
         for (Target t : targets) {
-            if (!t.alive()) {
+            if (!t.alive() || !t.shootable) {
                 continue;
             }
             float vx = t.center.x - origin.x;
@@ -1153,7 +1193,7 @@ final class LevelScene {
         best.hp -= damage;
         boolean killed = best.hp <= 0;
         if (sounds != null) {
-            sounds.play(of.sound(ObjectFrames.SoundEvent.IMPACT, best.number), best.center);
+            sounds.play(of.sound(ObjectFrames.SoundEvent.HIT, best.number), best.center);
         }
         if (best instanceof EnemyActor e) {
             e.hitT = 0.25f;
@@ -1187,7 +1227,7 @@ final class LevelScene {
         }
         t.hp -= amount;
         if (sounds != null) {
-            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.IMPACT, t.number), t.center);
+            sounds.play(level.objects().sound(ObjectFrames.SoundEvent.HIT, t.number), t.center);
         }
         if (t instanceof EnemyActor e) {
             e.hitT = 0.25f;
@@ -1212,6 +1252,7 @@ final class LevelScene {
         int energyDamage;
         int radius;
         int areaDamage;
+        int areaEnergy;
         boolean fromPlayer;
         String by;
         List<Integer> impact;
@@ -1260,6 +1301,7 @@ final class LevelScene {
         p.energyDamage = w.energyDamage();
         p.radius = d[0x28] & 0xFF;
         p.areaDamage = d[0x29] & 0xFF;
+        p.areaEnergy = d[0x2A] & 0xFF;
         p.fromPlayer = fromPlayer;
         p.by = by;
         p.period = Math.max(1, d[0x2C] & 0xFF) / 50f;
@@ -1277,7 +1319,7 @@ final class LevelScene {
         projectiles.add(p);
         p.template = template;
         if (sounds != null) {
-            sounds.play(of.sound(ObjectFrames.SoundEvent.ACTION, level.spriteIndex(template)), from);
+            sounds.play(of.sound(ObjectFrames.LAUNCH, level.spriteIndex(template)), from);
         }
         return true;
     }
@@ -1320,7 +1362,7 @@ final class LevelScene {
                 }
                 if (p.fromPlayer) {
                     for (Target t : targets) {
-                        if (t.alive() && FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z)
+                        if (t.alive() && t.shootable && FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z)
                                 <= FastMath.sqr(Math.max(0.35f, t.radius * 0.7f))) {
                             damage(t, p.damage, p.energyDamage);
                             hit = true;
@@ -1350,22 +1392,12 @@ final class LevelScene {
         if (sounds != null && !p.silent) {
             ObjectFrames of = level.spritesFor(p.template);
             int k = level.spriteIndex(p.template);
-            int s = of.sound(p.radius > 0 ? ObjectFrames.SoundEvent.DESTROY : ObjectFrames.SoundEvent.IMPACT, k);
+            int s = of.sound(ObjectFrames.SoundEvent.HIT, k);            // $57810
             sounds.play(s, p.pos);
         }
         p.pivot.setLocalTranslation(p.pos.x, p.pos.y - BOX_UNITS / 2f, p.pos.z);
         if (p.radius > 0) {
-            int area = Math.max(p.areaDamage * 16, p.damage);
-            for (Target t : targets) {
-                float d = FastMath.sqrt(FastMath.sqr(t.center.x - p.pos.x) + FastMath.sqr(t.center.z - p.pos.z));
-                if (t.alive() && d < p.radius) {
-                    damage(t, Math.round(area * (1 - d / p.radius)));
-                }
-            }
-            float d = FastMath.sqrt(FastMath.sqr(player.x - p.pos.x) + FastMath.sqr(player.z - p.pos.z));
-            if (d < p.radius && playerHit != null) {
-                playerHit.hit(Math.round(area * (1 - d / p.radius)), p.by + " (explosion)");
-            }
+            queueBlast(p.pos, p.radius, p.areaDamage, p.areaEnergy, p.by);
         }
         if (p.impact.isEmpty()) {
             p.impact.add(-1);                                    // aucune image : disparait au tour suivant
@@ -1446,6 +1478,8 @@ final class LevelScene {
 
     /** Detruit la cible : cases liberees, son de destruction, images de destruction. */
     private void destroy(Target t) {
+        System.out.printf(java.util.Locale.ROOT, "Detruit : %s %x en (%d,%d)%n", t instanceof EnemyActor ? "ennemi" : "objet",
+                t.number, (int) Math.floor(t.center.x), (int) Math.floor(t.center.z));
         t.deadT = 0;
         t.hp = Math.min(t.hp, 0);
         for (int k : t.cells) {
@@ -1460,57 +1494,97 @@ final class LevelScene {
                 frames.add(f);
             }
             t.geometry.removeControl(SpriteAnim.class);
-            t.geometry.addControl(new SpriteAnim(frames, 1f / DEATH_FPS, true, false));
-            blast(t);
+            t.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+            // une image tous les +0x2C ticks ($55148)
+            byte[] desc = level.objects().descriptor(t.number);
+            float period = desc != null && (desc[0x2C] & 0xFF) > 0 ? (desc[0x2C] & 0xFF) / 50f : 1f / DEATH_FPS;
+            t.geometry.addControl(new SpriteAnim(frames, period, true, false));
+            byte[] d = level.objects().descriptor(t.number);
+            if (d != null && (d[0x28] & 0xFF) > 0) {
+                // $578D6 : un objet dont la fiche a un rayon rejoint la liste des explosions
+                queueBlast(t.center, d[0x28] & 0xFF, d[0x29] & 0xFF, d[0x2A] & 0xFF,
+                        "explosion de l'objet " + Integer.toHexString(t.number));
+            }
         }
     }
 
     /**
-     * Explosion d'un objet detruit dont la fiche a un rayon (+0x28 en cases) : degats de zone
-     * (+0x29, $555F0, qui peuvent faire sauter les objets voisins), et une boule de feu.
-     * L'image de l'explosion n'est pas designee par la fiche : on prend celle du baril
-     * explosif (objet 0, images de destruction), quand le niveau l'a.
+     * Explosion en attente : le jeu traite sa liste ($56458) au plus une fois toutes les 17
+     * ticks ($555C4), d'ou le court delai avant les degats et les explosions en chaine.
      */
-    private void blast(Target t) {
-        byte[] d = level.objects().descriptor(t.number);
-        if (d == null || (d[0x28] & 0xFF) == 0 || projectileNode == null) {
-            return;
-        }
-        Projectile p = new Projectile();
-        p.pos = new Vector3f(t.center.x, EYE_HEIGHT - 0.6f, t.center.z);
-        p.radius = d[0x28] & 0xFF;
-        p.areaDamage = d[0x29] & 0xFF;
-        p.damage = 0;
-        p.fromPlayer = true;
-        p.by = "explosion de l'objet " + Integer.toHexString(t.number);
-        p.period = 1f / DEATH_FPS;
-        p.impact = new ArrayList<>();
-        p.silent = true;
-        int first = BLAST_FIRST;
-        int last = BLAST_LAST;
-        try {
-            ObjectFrames.ObjectType barrel = level.objects().objectType(0);
-            if (barrel.destroyFirst() > 0 && barrel.destroyLast() >= barrel.destroyFirst()) {
-                first = barrel.destroyFirst();
-                last = barrel.destroyLast();
-            }
-        } catch (RuntimeException e) {
-            // pas de baril dans ce niveau : images par defaut
-        }
-        for (int f = first; f <= last; f++) {
-            p.impact.add(f);
-        }
-        Geometry g = billboard(projectileNode, first, p.pos.x, p.pos.z);
-        if (g == null) {
-            return;
-        }
-        p.pivot = g.getParent();
-        pendingProjectiles.add(p);
-        explode(p);
+    private record Blast(int cx, int cz, int side, int health, int energy, String by, float[] t) {
     }
 
-    private static final int BLAST_FIRST = 0x06;
-    private static final int BLAST_LAST = 0x0F;
+    private final List<Blast> blasts = new ArrayList<>();
+    static final float BLAST_DELAY = 17 / 50f;
+
+    private void queueBlast(Vector3f at, int side, int health, int energy, String by) {
+        blasts.add(new Blast((int) Math.floor(at.x), (int) Math.floor(at.z), side, health, energy, by,
+                new float[]{BLAST_DELAY}));
+    }
+
+    private void updateBlasts(float tpf) {
+        if (blasts.isEmpty()) {
+            return;
+        }
+        List<Blast> due = new ArrayList<>();
+        for (java.util.Iterator<Blast> it = blasts.iterator(); it.hasNext();) {
+            Blast b = it.next();
+            b.t()[0] -= tpf;
+            if (b.t()[0] <= 0) {
+                due.add(b);
+                it.remove();
+            }
+        }
+        for (Blast b : due) {
+            applyBlast(b);                       // peut en ajouter d'autres (chaine)
+        }
+    }
+
+    /**
+     * Degats de zone ($555F0) : carre de {@code side} cases (+0x28) centre sur la case de
+     * l'explosion ; une cible a la distance de Manhattan m (en cases) perd
+     * (+0x29 << 12) / (m * 256 / side) en resistance et (+0x2A << 12) / (...) en energie.
+     * La case meme de l'explosion n'est pas touchee (division par zero evitee, $556A6).
+     */
+    private void applyBlast(Blast b) {
+        System.out.printf(java.util.Locale.ROOT, "Explosion en (%d,%d) : carre de %d, degats %d / energie %d%n",
+                b.cx(), b.cz(), b.side(), b.health(), b.energy());
+        int half = b.side() / 2;
+        int x0 = b.cx() - half;
+        int z0 = b.cz() - half;
+        for (Target t : new ArrayList<>(targets)) {
+            if (!t.alive() || !t.blastable) {
+                continue;
+            }
+            int[] cell = cellOf(t.center);
+            int k = blastScale(b, cell[0], cell[1], x0, z0);
+            if (Boolean.getBoolean("gs.debugblast") && Math.abs(cell[0] - b.cx()) + Math.abs(cell[1] - b.cz()) < 6) {
+                System.out.println("  cible " + Integer.toHexString(t.number) + " " + cell[0] + "," + cell[1] + " k " + k + " hp " + t.hp);
+            }
+            if (k > 0) {
+                damage(t, (b.health() << 12) / k, (b.energy() << 12) / k);
+            }
+        }
+        int k = blastScale(b, (int) Math.floor(player.x), (int) Math.floor(player.z), x0, z0);
+        if (k > 0 && playerHit != null && b.health() > 0) {
+            playerHit.hit((b.health() << 12) / k, b.by());
+        }
+    }
+
+    private static int[] cellOf(Vector3f v) {
+        return new int[]{(int) Math.floor(v.x), (int) Math.floor(v.z)};
+    }
+
+    /** m * 256 / side pour une case du carre, 0 hors du carre ou sur la case centrale. */
+    private static int blastScale(Blast b, int x, int z, int x0, int z0) {
+        if (x < x0 || z < z0 || x >= x0 + b.side() || z >= z0 + b.side()) {
+            return 0;
+        }
+        int m = Math.abs(x - b.cx()) + Math.abs(z - b.cz());
+        return m * 256 / Math.max(1, b.side());
+    }
+
     /** Projectiles et explosions crees pendant la mise a jour des projectiles. */
     private final List<Projectile> pendingProjectiles = new ArrayList<>();
 
@@ -1589,6 +1663,18 @@ final class LevelScene {
     void playSound(int sound, Vector3f where) {
         if (sounds != null) {
             sounds.play(sound, where);
+        }
+    }
+
+    /** Son d'arme, joue sur la fiche Explode 0x100 + 64 n de l'arme ($54B4E, non spatialise). */
+    void weaponSound(ObjectFrames.SoundEvent event, int item, Vector3f where) {
+        if (sounds == null || item < 0) {
+            return;
+        }
+        int template = fov.gs.data.Level.EXPLODE_FIRST + item * 64;
+        ObjectFrames of = level.spritesFor(template);
+        if (of != null) {
+            sounds.play(of.sound(event, level.spriteIndex(template)), where);
         }
     }
 
@@ -2041,6 +2127,7 @@ final class LevelScene {
     void update(Vector3f playerPos, float tpf) {
         player.set(playerPos.x, 0, playerPos.z);
         updateProjectiles(tpf);
+        updateBlasts(tpf);
         int key = (int) Math.floor(playerPos.z) * LevelMap.WIDTH + (int) Math.floor(playerPos.x);
         refreshFlow(key, tpf);
         checkPickups();

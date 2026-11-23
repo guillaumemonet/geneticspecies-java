@@ -63,7 +63,9 @@ public final class ObjectFrames {
      *              est une quantite (120 pour la gemme et la croix, 150 ou 400 pour des armes)
      *  +0x25 BYTE  bit 3 : objet solide ; au chargement le jeu pose le bit 0800 (bloque)
      *              sur sa case et ses 4 voisines ($5E958) - reservoirs, lampes, portes ;
-     *              absent pour les objets a ramasser et les encadrements
+     *              absent pour les objets a ramasser et les encadrements ;
+     *              bit 4 : touche par les projectiles ($577D8) ; bit 2 : touche par les
+     *              souffles d'explosion ($556C4)
      * </pre>
      * Un type dont la propre image a une largeur nulle est invisible : declencheur ou
      * emetteur (il n'a qu'une plage de destruction).
@@ -90,6 +92,16 @@ public final class ObjectFrames {
         /** Objet qui bloque sa case et ses 4 voisines. */
         public boolean solid() {
             return (physics & 0x08) != 0;
+        }
+
+        /** Touche par les projectiles (bit 4 de +0x25, $577D8). */
+        public boolean shootable() {
+            return (physics & 0x10) != 0;
+        }
+
+        /** Touche par les souffles d'explosion (bit 2 de +0x25, $556C4). */
+        public boolean blastable() {
+            return (physics & 0x04) != 0;
         }
 
         public boolean hasIdleAnimation() {
@@ -150,26 +162,35 @@ public final class ObjectFrames {
     /**
      * Evenements sonores. Les entrees 0xDA0 a 0xDA5 de la table visent six tableaux d'un
      * octet par numero d'objet (0 a 0xDA5) : le son de LevelNN.Samples joue par l'objet
-     * lors de l'evenement, 0 = aucun. Le jeu les copie en $5649E ($5E22E) et les lit en
-     * $52306. Sens deduit des valeurs : seules les portes ont des sons en 3 et 4.
+     * lors de l'evenement, 0 = aucun. Le jeu les copie en $5649E ($5E22E), y recopie les
+     * tables 0x800-0x805 de LevelNN.Explode pour les objets 0x100+, et les lit en $5230C
+     * avec d0 = ordinal + 1. Sens lus dans le code (appelants de $522E0-$52306 et $523A8).
      */
     public enum SoundEvent {
-        /**
-         * Ambiance : son joue en continu, volume selon la distance du joueur ($524A4).
-         * Sert aux objets dynamiques 0xD80+ que posent les scripts (action 21).
-         */
+        /** d0=1 : ambiance, joue en continu selon la distance ($524A4) ; objets 0xD80+ (action 21). */
         AMBIENT,
-        /** Hypothese : alerte ou action (ennemis, objets ramassables). */
-        ACTION,
-        /** Hypothese : impact d'un tir. */
-        IMPACT,
-        /** Ouverture d'une porte. */
+        /** d0=2 : ramassage d'un objet ($53AA8) ; choix d'une arme, sur sa fiche 0x100+64n ($4FD26). */
+        PICKUP,
+        /** d0=3 : objet touche sans etre detruit ($57934) ; fin de vol d'un projectile ($57810). */
+        HIT,
+        /** d0=4 : ouverture d'une porte ($54EC8) ; arme vide ($53D40) ; ennemi ($58078). */
         OPEN,
-        /** Fermeture d'une porte. */
+        /** d0=5 : fermeture d'une porte ($5485C) ; depart d'un projectile ($53CF2, $5898C) ; cri d'un ennemi qui attaque ($57D68). */
         CLOSE,
-        /** Hypothese : destruction, ramassage ou mort. */
+        /** d0=6 : destruction ($578FC, $57B12) ; rechargement d'une arme, sur sa fiche ($53D80). */
         DESTROY
     }
+
+    /** Depart d'un projectile, sur l'image du projectile. */
+    public static final SoundEvent LAUNCH = SoundEvent.CLOSE;
+    /** Cri d'un ennemi qui passe a l'attaque. */
+    public static final SoundEvent CRY = SoundEvent.CLOSE;
+    /** Arme vide, sur la fiche de l'arme. */
+    public static final SoundEvent EMPTY = SoundEvent.OPEN;
+    /** Rechargement (chargeur +8 epuise), sur la fiche de l'arme. */
+    public static final SoundEvent RELOAD = SoundEvent.DESTROY;
+    /** Choix d'une arme, sur la fiche de l'arme. */
+    public static final SoundEvent SELECT = SoundEvent.PICKUP;
 
     public static final int SOUND_TABLES = 0xDA0;
     /** Tables de sons de LevelNN.Explode (entrees 0x800 a 0x805). */

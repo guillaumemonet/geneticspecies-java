@@ -45,7 +45,7 @@ les modifier ni les convertir sur disque.
 ./gradlew run --args="38 C:/jeux/Genetics/GeneticSpecies"
 ```
 
-Déplacements : ZQSD/WASD ou flèches, souris pour regarder, clic gauche ou Ctrl pour tirer. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
+Déplacements : ZQSD/WASD, flèches haut/bas pour avancer et reculer, gauche/droite pour tourner, souris pour regarder, clic gauche ou Ctrl pour tirer. Espace ou E : ouvrir une porte ou actionner un interrupteur proche ; dans une cabine
 d'ascenseur, choisir la destination (Entrée pour partir).
 Entrée : continuer après un message de mission. 1 à 4 : arme du corps ou objet ramassé.
 B ou clic droit : lancer la sonde de transfert (la diriger à la souris ; B la rappelle).
@@ -108,8 +108,10 @@ sont couvertes par les tests sur les 19 niveaux :
 - **ordre rangée / colonne** des objets : 0 objet dans un mur, contre 80 à 95 % en l'inversant ;
 - **cap du joueur** (0 = +X, 384 = +Z sur 1536) : au moins 7 cases libres devant lui au départ
   de chaque niveau, 2 à 3 avec les autres conventions ;
-- **sens des textures murales** : « DOOR SEAL » se lit sur les faces nord et est ; la texture
-  est inversée sur les faces ouest et sud, comme l'imposent les bandes des couloirs ;
+- **sens des textures murales** : une case montre toujours sa propre bande (les concepteurs
+  répètent des bandes isolées comme des carreaux : le panneau de la cabine d'ascenseur du
+  niveau 02 n'existe que dans la bande 3 de la texture 62) ; les colonnes suivent les
+  coordonnées du monde, « DOOR SEAL » se lit sur les faces nord et est ;
 - **sens des sprites** : les personnages tiennent leur arme de la main droite ;
 - **murs** : toute cellule pleine qui touche une case ouverte est un mur (le bit `0x0200`
   n'est pas un indicateur de visibilité, contrairement à une première hypothèse) ;
@@ -122,8 +124,16 @@ sont couvertes par les tests sur les 19 niveaux :
   celle du passage dans 1057 cas, et les inscriptions se lisent dans les deux axes ;
 - **animations** : l'octet de comportement des fiches distingue boucle (gemmes), intervalles
   aléatoires (lampes) et animation déclenchée (portes), sans exception sur les 19 niveaux ;
-- **sons** : six tableaux par événement dans `Objects` ; seules les portes ont un son
-  d'ouverture et de fermeture, et un son absent de la banque n'est pas joué, comme dans le jeu ;
+- **sons** : six tableaux par événement dans `Objects` (d0 = 1 à 6 de la routine $5230C), lus
+  chez tous les appelants : 1 ambiance, 2 ramassage / choix d'une arme, 3 objet touché / fin
+  de vol d'un projectile, 4 porte qui s'ouvre / arme vide, 5 porte qui se ferme / départ d'un
+  projectile / cri d'attaque d'un ennemi, 6 destruction / rechargement ; un son absent de la
+  banque n'est pas joué, comme dans le jeu ;
+- **explosions** : l'image est la séquence de destruction de l'objet lui-même (une image tous
+  les +0x2C ticks) ; une citerne est entourée d'objets invisibles (sa coque) dont la
+  destruction est la boule de feu. Souffle ($555F0, 17 ticks après) : carré de +0x28 cases,
+  dégâts +0x29 × 16 × côté / distance de Manhattan (énergie : +0x2A), case centrale épargnée ;
+  l'octet +0x25 dit qui est touché par les tirs (bit 4) et par les souffles (bit 2) ;
 - **collisions** : la case de départ est libre dans les 19 niveaux ; les portes fermées ne
   figurent pas dans la grille (passage central libre sous 854 portes), le moteur les ajoute ;
   comme le jeu ($5E958), un objet solide bloque sa case et ses quatre voisines ;
@@ -172,7 +182,8 @@ sont couvertes par les tests sur les 19 niveaux :
 - [x] Interface à la police d'origine (Winsiz, entrées 6 et 7), comme sur les captures du manuel : munitions en bas à gauche, santé en barre le long du bord gauche, icônes des objets portés sur le bord droit
 - [x] Écran d'ascenseur comme le jeu ($5BBF0) : la vue est assombrie sur les rectangles des niveaux de l'étape et sur les cages qui les relient (entrées 0x00-0x17F des fichiers `StageNN`), l'étage choisi pulse ; haut / bas, Entrée. La fin (`0xFE`) n'est proposée qu'au niveau 38 : choix de ma part, l'original la propose aussi dans les cabines de départ des niveaux 01 et 11
 - [x] Scripts : sons (action 18), éclairage du niveau (actions 25 et 26, courbe d'assombrissement), animations d'objets (actions 10 et 11) ; capsule bioshifter = sauvegarde (messages 98 et 99). Les pistes du CD audio (action 20) ne font pas partie de la publication
-- [x] Objets explosifs (citernes…) : rayon et dégâts de zone de leur fiche (+0x28/+0x29), réactions en chaîne
+- [x] Objets explosifs (citernes…) : souffle du jeu (carré +0x28, dégâts +0x29/+0x2A selon la distance de Manhattan, 17 ticks de délai), coques invisibles qui prennent feu, réactions en chaîne
+- [x] Armes : son de départ du projectile, clic à vide, rechargement tous les +0x08 coups (son et délai +0x26), son au choix de l'arme
 - [x] Ouverture du jeu comme le script de lancement : prologue, animation CDXL (HAM8 + son), titre ; jouée quand on lance sans numéro de niveau (`-Dgs.intro=false` pour la passer)
 - [x] Briefings d'étape (`Viewer`) et langue des textes : `-Dgs.langue=French` (ou German, Italian…, noms des fichiers `StageNN`)
 - [x] Sonde de transfert (B ou clic droit) : vol piloté, dégâts de résistance et d'énergie (en-tête +0x42/+0x44) ; une créature dont l'énergie (+0x5A) passe sous zéro est étourdie, et la sonde suivante prend son corps (arme, résistance, objets permis) en laissant l'ancien sur place

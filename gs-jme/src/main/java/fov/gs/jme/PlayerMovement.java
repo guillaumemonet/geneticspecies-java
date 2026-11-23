@@ -1,5 +1,6 @@
 package fov.gs.jme;
 
+import com.jme3.input.CameraInput;
 import com.jme3.input.InputManager;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
@@ -13,7 +14,8 @@ import com.jme3.renderer.Camera;
  * jME) ne sert plus qu'a tourner la vue. F bascule en vol libre, sans collisions, pour
  * explorer.
  *
- * <p>Touches : ZQSD (AZERTY), WASD (QWERTY) et fleches.
+ * <p>Touches : ZQSD (AZERTY), WASD (QWERTY), fleches haut / bas pour avancer et reculer,
+ * gauche / droite pour tourner ; regard a la souris.
  */
 final class PlayerMovement implements ActionListener {
 
@@ -53,14 +55,25 @@ final class PlayerMovement implements ActionListener {
                 input.deleteMapping(m);
             }
         }
+        // la camera libre lie aussi les fleches a la rotation : fleche haut levait la vue en
+        // avancant. Regard haut / bas a la souris seule, fleches gauche / droite pour tourner.
+        // (fleches gauche / droite : rotation de la camera libre, gardee)
+        unbindKey(input, CameraInput.FLYCAM_UP, KeyInput.KEY_UP);
+        unbindKey(input, CameraInput.FLYCAM_DOWN, KeyInput.KEY_DOWN);
         input.addMapping(FORWARD, new KeyTrigger(KeyInput.KEY_Z), new KeyTrigger(KeyInput.KEY_W),
                 new KeyTrigger(KeyInput.KEY_UP));
         input.addMapping(BACK, new KeyTrigger(KeyInput.KEY_S), new KeyTrigger(KeyInput.KEY_DOWN));
-        input.addMapping(LEFT, new KeyTrigger(KeyInput.KEY_Q), new KeyTrigger(KeyInput.KEY_A),
-                new KeyTrigger(KeyInput.KEY_LEFT));
-        input.addMapping(RIGHT, new KeyTrigger(KeyInput.KEY_D), new KeyTrigger(KeyInput.KEY_RIGHT));
+        input.addMapping(LEFT, new KeyTrigger(KeyInput.KEY_Q), new KeyTrigger(KeyInput.KEY_A));
+        input.addMapping(RIGHT, new KeyTrigger(KeyInput.KEY_D));
         input.addMapping(FLY, new KeyTrigger(KeyInput.KEY_F));
         input.addListener(this, FORWARD, BACK, LEFT, RIGHT, FLY);
+    }
+
+    /** Retire une touche d'une action de la camera libre, sans toucher a ses ecouteurs. */
+    private static void unbindKey(InputManager input, String mapping, int key) {
+        if (input.hasMapping(mapping)) {
+            input.deleteTrigger(mapping, new KeyTrigger(key));
+        }
     }
 
     @Override
