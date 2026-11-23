@@ -55,7 +55,13 @@ Les ordinateurs du décor ouvrent les menus du jeu. C'est la plus grosse partie 
 8. **Plan portable** (M) : Verr. Maj, pavé +/- pour la taille, Ctrl +/- pour la luminosité.
    Il faut d'abord retrouver sa routine et ses données.
 
-## Lot 2 — Joueur (M)
+## Lot 2 — Joueur (M) — fait en partie (b7d5acf, 120ed4a)
+
+Fait : hauteur des yeux (+0x58), viseur laser, difficulte (easy : resistance doublee),
+degats des scripts par tick, souffle sur le joueur confirme (le code fullcircle retire
+justement les bits +0x25 qui le rendent touchable). Non resolu : tables d'acceleration
+($541E0-$54204 : tables de transition remplies au demarrage, contenu non retrouve) ;
+ejection (routine introuvable par le corps courant $5637E ni par les degats).
 
 1. **Vitesse réelle** (M). Remplacer l'étalonnage « soldat = 6 cases/s » par le calcul du
    jeu : `$53578`-`$53700`, tables d'accélération `$541E8`-`$54204`, correction de cadence
