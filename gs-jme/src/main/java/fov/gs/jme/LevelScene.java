@@ -1943,6 +1943,13 @@ final class LevelScene {
      * face, 2 = profil tourne vers la droite de l'ecran, 4 = de dos), rangee 0 au repos,
      * 5 touche, 7 = sequence de mort (images 56 a 63).
      */
+    /** Code « goldbeer » : la boucle des ennemis ne tourne plus ; « sober » la relance. */
+    private boolean enemiesFrozen;
+
+    void setEnemiesFrozen(boolean f) {
+        enemiesFrozen = f;
+    }
+
     private final class EnemyControl extends AbstractControl {
         private final EnemyActor a;
 
@@ -1952,6 +1959,9 @@ final class LevelScene {
 
         @Override
         protected void controlUpdate(float tpf) {
+            if (enemiesFrozen) {
+                return;                                 // code « goldbeer » ($57A3A : rts)
+            }
             if (a.hitT > 0) {
                 a.hitT -= tpf;
             }
