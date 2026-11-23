@@ -1811,7 +1811,15 @@ final class LevelScene {
     private void queueBlast(Vector3f at, int side, int health, int energy, String by) {
         blasts.add(new Blast((int) Math.floor(at.x), (int) Math.floor(at.z), side, health, energy, by,
                 new float[]{BLAST_DELAY}));
+        if (sceneNode != null && !"off".equals(System.getProperty("gs.particules"))) {
+            if (sparks == null) {
+                sparks = new Sparks(assets, sceneNode);
+            }
+            sparks.burst(at, side);                     // effet de particules de jME
+        }
     }
+
+    private Sparks sparks;
 
     private void updateBlasts(float tpf) {
         if (blasts.isEmpty()) {

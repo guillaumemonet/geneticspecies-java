@@ -1128,6 +1128,15 @@ public final class Main extends SimpleApplication {
         sceneRoot = scene.build();
         rootNode.attachChild(sceneRoot);
         scene.setSounds(new Sounds(lvl.samples(), sceneRoot));
+        if (!"off".equals(System.getProperty("gs.reverb")) && audioRenderer != null) {
+            // le jeu mixe ses sons sans effet de salle ; jME (OpenAL EFX) ajoute la reverberation
+            // de couloirs metalliques
+            try {
+                audioRenderer.setEnvironment(new com.jme3.audio.Environment(com.jme3.audio.Environment.Dungeon));
+            } catch (RuntimeException e) {
+                System.err.println("Reverberation indisponible : " + e.getMessage());
+            }
+        }
         System.out.printf(Locale.ROOT, "Niveau %s construit en %d ms : %s%n", lvl.number(),
                 (System.nanoTime() - t0) / 1_000_000, scene.stats());
 
@@ -1136,6 +1145,18 @@ public final class Main extends SimpleApplication {
             fpp = new FilterPostProcessor(assetManager);
             shadeFilter = new ShadeFilter(lvl.map(), lvl.alpha(), lvl.palette());
             fpp.addFilter(shadeFilter);
+            if (!"off".equals(System.getProperty("gs.bloom"))) {
+                // lueur des lampes, halos et explosions : dans le jeu, des tables d'eclaircissement
+                // (LevelNN.Alpha) ; ici le halo de jME sur les pixels les plus clairs, apres l'ombrage
+                com.jme3.post.filters.BloomFilter bloom =
+                        new com.jme3.post.filters.BloomFilter(com.jme3.post.filters.BloomFilter.GlowMode.Scene);
+                bloom.setExposureCutOff(0.72f);
+                bloom.setExposurePower(4f);
+                bloom.setBloomIntensity(1.1f);
+                bloom.setBlurScale(1.4f);
+                bloom.setDownSamplingFactor(2f);
+                fpp.addFilter(bloom);
+            }
             viewPort.addProcessor(fpp);
         }
         if (messageView != null) {
