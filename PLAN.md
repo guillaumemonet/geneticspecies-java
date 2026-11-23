@@ -55,7 +55,7 @@ Les ordinateurs du décor ouvrent les menus du jeu. C'est la plus grosse partie 
 8. **Plan portable** (M) : Verr. Maj, pavé +/- pour la taille, Ctrl +/- pour la luminosité.
    Il faut d'abord retrouver sa routine et ses données.
 
-## Lot 2 — Joueur (M) — fait en partie (b7d5acf, 120ed4a)
+## Lot 2 — Joueur (M) — fait sauf l'ejection (b7d5acf, 120ed4a, 99f051e)
 
 Fait : hauteur des yeux (+0x58), viseur laser, difficulte (easy : resistance doublee),
 degats des scripts par tick, souffle sur le joueur confirme (le code fullcircle retire
@@ -78,7 +78,11 @@ ejection (routine introuvable par le corps courant $5637E ni par les degats).
 7. **Souffle sur le joueur** (P) : vérifier que le joueur est bien dans la grille des objets
    touchés (`$555F0`). Aujourd'hui, une citerne tue à 3 cases.
 
-## Lot 3 — IA ennemie d'origine (G)
+## Lot 3 — IA ennemie d'origine (G) — fait (7885fd1, 7bcae40)
+
+EnemyBrain : etats 0-9, ordres $60E50, graphe, decision courage, combat, fuite, garde,
+bruit, portes ; ticks de 1/50 s interpoles a l'affichage ; vitesses = fiche / 2 unites par
+tick (aussi pour le joueur, ce qui regle le point 2.1).
 
 1. **Champs de la fiche ennemi** (M) :
    - vue +0x38, vitesses +0x3A/+0x3C, agressivité +0x4A ;
@@ -128,6 +132,11 @@ Reste : +0x60 (6 au niveau 05), +0x62, +0x68, entree 6 de Map, 0x578 de StageNN.
    Le format d'origine `S:Genetic.SavedGame` (`$51E84`/`$5B3B0`) est facultatif.
 2. **Capture d'écran** façon jeu (facultatif).
 3. **Fin de partie** : vérifier l'enchaînement depuis le niveau 38 et les crédits.
+
+## Lot 7 — Equivalents jME (demande du 23/11) — fait (514785e, b07d52e, 9e1241c)
+
+Collisions par Bullet (joueur en capsule de rayon 0,1, decor, portes, objets, ennemis),
+halo (bloom), reverberation (EFX), etincelles (particules). Chacun se coupe par -Dgs.*=off.
 
 ## Lot 6 — Qualité, en continu
 
