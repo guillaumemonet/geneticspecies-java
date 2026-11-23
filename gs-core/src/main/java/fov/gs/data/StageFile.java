@@ -99,6 +99,21 @@ public final class StageFile {
         return Collections.unmodifiableList(out);
     }
 
+    /**
+     * Rectangle du niveau {@code levelBcd} sur l'ecran d'ascenseur ($5BD38) : x1, y1, x2, y2
+     * sur un ecran de 320 de large (entree n° de niveau : WORD 0 puis les quatre) ; null si
+     * le niveau n'est pas dans l'etape.
+     */
+    public int[] levelRect(int levelBcd) {
+        if (levelBcd < 0 || levelBcd >= LIFTS || levelBcd >= file.tableEntries() || file.pointer(levelBcd) == -1) {
+            return null;
+        }
+        byte[] data = file.payload();
+        int o = file.pointer(levelBcd);
+        Bytes.require(data, o, 10, file.name() + " ecran d'ascenseur");
+        return new int[] {Bytes.u16(data, o + 2), Bytes.u16(data, o + 4), Bytes.u16(data, o + 6), Bytes.u16(data, o + 8)};
+    }
+
     private static final int SCRIPTS = 0x582;
     private static final int MESSAGES = 0x593;
 

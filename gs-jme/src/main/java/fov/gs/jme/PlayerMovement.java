@@ -113,12 +113,26 @@ final class PlayerMovement implements ActionListener {
         }
         move.normalizeLocal().multLocal(WALK_SPEED * tpf);
         Vector3f p = cam.getLocation().clone();
-        // un axe apres l'autre : on glisse le long d'un mur au lieu de s'y arreter net
-        if (walkable(p.x + move.x, p.z)) {
-            p.x += move.x;
-        }
-        if (walkable(p.x, p.z + move.z)) {
-            p.z += move.z;
+        // par petits pas (une image longue ne doit pas faire sauter une paroi), un axe apres
+        // l'autre : on glisse le long d'un mur au lieu de s'y arreter net
+        int steps = Math.max(1, (int) Math.ceil(move.length() / 0.2f));
+        float dx = move.x / steps;
+        float dz = move.z / steps;
+        float stepLen = move.length() / steps;
+        for (int i = 0; i < steps; i++) {
+            boolean xOk = walkable(p.x + dx, p.z);
+            boolean zOk = walkable(p.x, p.z + dz);
+            if (xOk && zOk && walkable(p.x + dx, p.z + dz)) {
+                p.x += dx;
+                p.z += dz;
+            } else if (zOk && Math.abs(dz) > 1e-5f) {
+                // contre un mur : on glisse le long, a pleine vitesse
+                float sz = Math.signum(dz) * stepLen;
+                p.z += walkable(p.x, p.z + sz) ? sz : dz;
+            } else if (xOk && Math.abs(dx) > 1e-5f) {
+                float sx = Math.signum(dx) * stepLen;
+                p.x += walkable(p.x + sx, p.z) ? sx : dx;
+            }
         }
         cam.setLocation(p);
     }

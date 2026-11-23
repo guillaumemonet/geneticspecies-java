@@ -22,14 +22,14 @@ import java.util.Map;
 
 /**
  * Interface en jeu dessinee avec la police d'origine (Winsiz, {@link HudFont}), disposee
- * comme sur les captures du manuel : sante en trois chiffres en bas a gauche, munitions en
- * bas a droite, colonne d'icones des objets portes sur le bord droit (l'objet en main en
- * plein, les autres attenues). Vue d'origine de 320 x 250 mise a la hauteur de la fenetre.
+ * comme sur les captures du manuel, aux bords de la fenetre (echelle : vue d'origine de
+ * 250 lignes mise a la hauteur de la fenetre).
  */
 final class Hud {
 
     private static final ColorRGBA WHITE = new ColorRGBA(0.9f, 0.9f, 0.9f, 0.85f);
     private static final ColorRGBA YELLOW = new ColorRGBA(1f, 0.82f, 0.15f, 0.9f);
+    private static final ColorRGBA RED = new ColorRGBA(1f, 0.25f, 0.2f, 0.85f);
     private static final ColorRGBA DIM = new ColorRGBA(1f, 0.82f, 0.15f, 0.35f);
 
     private final HudFont font;
@@ -38,33 +38,37 @@ final class Hud {
     private final Map<Integer, Texture2D> textures = new HashMap<>();
     private final float scale;
     private final int screenW;
-    private final float left;
+    private final int screenH;
 
     Hud(HudFont font, AssetManager assets, int screenW, int screenH) {
         this.font = font;
         this.assets = assets;
         this.screenW = screenW;
+        this.screenH = screenH;
         this.scale = screenH / 250f;
-        // la vue d'origine (320 de large) centree : on cale l'interface sur ses bords
-        this.left = Math.max(0, (screenW - 320 * scale) / 2);
     }
 
     Node node() {
         return node;
     }
 
-    /** Redessine tout : sante, munitions (-1 : rien), objets portes et emplacement en main. */
-    void update(int health, int ammo, List<Integer> items, int selected) {
+    /**
+     * Redessine tout, comme sur les captures du manuel : munitions de l'arme en main en trois
+     * chiffres en bas a gauche (rien si illimitees : -1), sante en barre verticale le long du
+     * bord gauche, icones des objets portes en colonne sur le bord droit, en partant du bas
+     * (l'objet en main en plein, les autres attenues).
+     */
+    void update(int health, int maxHealth, int ammo, List<Integer> items, int selected) {
         node.detachAllChildren();
-        float margin = 4 * scale;
-        text(String.format(java.util.Locale.ROOT, "%03d", Math.max(0, Math.min(999, health))),
-                left + margin, margin, WHITE);
-        float right = screenW - left - margin;
+        float margin = 3 * scale;
         if (ammo >= 0) {
-            String a = Integer.toString(Math.min(ammo, 999));
-            text(a, right - textWidth(a), margin, YELLOW);
+            text(String.format(java.util.Locale.ROOT, "%03d", Math.min(ammo, 999)), margin + 4 * scale, margin, WHITE);
         }
-        float y = margin + 30 * scale;
+        float top = screenH - 8 * scale;
+        float h = Math.max(0, Math.min(1, health / (float) Math.max(1, maxHealth))) * (top - margin);
+        bar(margin, margin, 2 * scale, h, health * 10 > maxHealth * 3 ? WHITE : RED);
+        float right = screenW - margin;
+        float y = margin;
         for (int i = 0; i < items.size(); i++) {
             int g = HudFont.iconOf(items.get(i));
             IndexedImage img = g < 0 ? null : font.glyph(g);
@@ -72,7 +76,44 @@ final class Hud {
                 continue;
             }
             glyph(g, right - img.width() * scale, y, i == selected ? YELLOW : DIM);
-            y += (img.height() + 4) * scale;
+            y += (img.height() + 3) * scale;
+        }
+    }
+
+    private void bar(float x, float y, float w, float h, ColorRGBA color) {
+        if (h <= 0) {
+            return;
+        }
+        Geometry q = new Geometry("sante", new Quad(w, h));
+        Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+        m.setColor("Color", color);
+        m.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+        q.setMaterial(m);
+        q.setQueueBucket(RenderQueue.Bucket.Gui);
+        q.setLocalTranslation(x, y, 0);
+        node.attachChild(q);
+    }
+
+    /** Texte a la police d'origine dans {@code target}, a la hauteur {@code height} pixels. */
+    void label(Node target, String s, float x, float y, float height) {
+        float k = Math.max(4, height) / 26f;
+        for (char c : s.toCharArray()) {
+            int g = HudFont.glyphOf(c);
+            IndexedImage img = g < 0 ? null : font.glyph(g);
+            if (img == null) {
+                x += 8 * k;
+                continue;
+            }
+            Geometry q = new Geometry("lettre", new Quad(img.width() * k, img.height() * k));
+            Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+            m.setTexture("ColorMap", textures.computeIfAbsent(g, key -> texture(img)));
+            m.setColor("Color", WHITE);
+            m.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
+            q.setMaterial(m);
+            q.setQueueBucket(RenderQueue.Bucket.Gui);
+            q.setLocalTranslation(x, y, 1);
+            target.attachChild(q);
+            x += (img.width() + 1) * k;
         }
     }
 

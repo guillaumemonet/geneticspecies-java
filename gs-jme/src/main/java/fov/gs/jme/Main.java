@@ -29,7 +29,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
-import org.lwjgl.opengl.GL11;
 
 /**
  * Visite d'un niveau Genetic Species, decode a la volee depuis les fichiers d'origine du
@@ -52,10 +51,6 @@ public final class Main extends SimpleApplication {
 
     private static final Path DEFAULT_DATA = Path.of("..", "sources", "Genetics", "GeneticSpecies");
     private static final Pattern LEVEL_MAP = Pattern.compile("Level(\\d\\d)\\.Map");
-
-    /** Rendus qui trahissent la puce integree d'un portable a double carte. */
-    private static final Pattern INTEGRATED = Pattern.compile(
-            "Intel.*(HD|UHD|Iris)|AMD Radeon\\(TM\\) Graphics|Microsoft Basic Render", Pattern.CASE_INSENSITIVE);
 
     /** Distance a laquelle Espace ou E ouvre une porte (centre de la porte, en cellules). */
     private static final float DOOR_REACH = 3.5f;
@@ -97,7 +92,13 @@ public final class Main extends SimpleApplication {
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
     private static final float LIFT_RADIUS = 2.5f;
     private OutroPlayer outro;
+    /** Essais : -Dgs.fps=true affiche les images par seconde. */
+    private static final boolean FPS_LOG = Boolean.getBoolean("gs.fps");
+    private int fpsFrames;
+    private float fpsT;
+    private float fpsWorst;
     private BriefingPlayer briefing;
+    private LiftScreen liftScreen;
     private CdxlPlayer anim;
     /** Ouverture du jeu, comme le script « Genetics » : prologue, animation, titre (0 = finie). */
     private int introStep;
@@ -116,6 +117,7 @@ public final class Main extends SimpleApplication {
     private static final float PROBE_SECONDS = 3f;
     /** Essais : -Dgs.probe=N lance N sondes de suite. */
     private int probesLeft = Integer.getInteger("gs.probe", 0);
+    private int firesLeft;
     /** Etats des niveaux quittes, et des scripts d'etape (communs aux niveaux d'une dizaine). */
     private final java.util.Map<String, GameSave.LevelMemory> memory = new java.util.HashMap<>();
     private final java.util.Map<String, byte[]> stageMemory = new java.util.HashMap<>();
@@ -151,7 +153,6 @@ public final class Main extends SimpleApplication {
     private int bodyWeapon = -1;
     /** Emplacement choisi : 0 = arme du corps, 1 a 3 = inventaire (touches 1 a 4). */
     private int selected;
-    private String gpu = "";
     private float walkSeconds = Float.parseFloat(System.getProperty("gs.walk", "0"));
     private int frames;
 
@@ -200,7 +201,6 @@ public final class Main extends SimpleApplication {
 
     @Override
     public void simpleInitApp() {
-        gpu = checkGpu();
         viewPort.setBackgroundColor(ColorRGBA.Black);
         cam.setFrustumPerspective(70f, (float) cam.getWidth() / cam.getHeight(), 0.05f, 400f);
         flyCam.setDragToRotate(false);
@@ -330,10 +330,8 @@ public final class Main extends SimpleApplication {
             }
         }, "Ouvrir", "Partir", "NiveauSuivant", "NiveauPrecedent");
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> enterHeld = pressed, "Partir");
-        // essai : tirer N fois droit devant
-        for (int i = 0; i < Integer.getInteger("gs.fire", 0); i++) {
-            fire();
-        }
+        // essai : tirer N fois droit devant, a la cadence de l'arme
+        firesLeft = Integer.getInteger("gs.fire", 0);
         // essai : prendre la k-ieme destination de l'ascenseur ou l'on se trouve
         String liftProp = System.getProperty("gs.lift");
         if (liftProp != null) {
@@ -365,6 +363,24 @@ public final class Main extends SimpleApplication {
         }
         if (Boolean.getBoolean("gs.use")) {
             System.out.println("Interrupteur actionne au depart : " + scene.useSwitchNear(cam.getLocation(), SWITCH_REACH));
+        }
+        String probeCells = System.getProperty("gs.cells");
+        if (probeCells != null) {
+            // essais : etat des cases d'une colonne (x) entre deux rangees
+            String[] c = probeCells.split(",");
+            int x = Integer.parseInt(c[0]);
+            for (int z = Integer.parseInt(c[1]); z <= Integer.parseInt(c[2]); z++) {
+                LevelScene.Door d = scene.doorAt(z * LevelMap.WIDTH + x);
+                System.out.printf(Locale.ROOT, "case (%d,%d) : grille %04x franchissable %b porte %s%n", x, z,
+                        level.map().wallCell(x, z), scene.isWalkable(x, z),
+                        d == null ? "-" : d.state() + (d.locked ? " verrouillee" : "") + " cases " + d.cells);
+            }
+        }
+        if (Boolean.getBoolean("gs.liftmenu")) {
+            for (int tries = 0; tries < 4 && liftMenu == null; tries++) {
+                use();
+                scene.update(cam.getLocation(), 0f);
+            }
         }
         if (Boolean.getBoolean("gs.takeover")) {
             LevelScene.EnemyActor e = scene.enemyNear(cam.getLocation(), 40f);
@@ -482,7 +498,7 @@ public final class Main extends SimpleApplication {
             stageScript = new fov.gs.data.LevelScript(st, scriptVars, scriptLong);
         }
         hud.setText("Genetic Species - niveau " + lvl.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / "
-                + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter\n" + gpu);
+                + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter");
     }
 
     private void changeLevel(int step) {
@@ -517,6 +533,11 @@ public final class Main extends SimpleApplication {
                     others.add(d);
                 }
             }
+                // choix de ma part : la fin (0xFE) n'est proposee que depuis la derniere etape ;
+            // les cabines d'arrivee des niveaux 01 et 11 la proposent aussi dans les donnees
+            if (!level.number().equals("38")) {
+                others.removeIf(StageFile.Destination::isEnd);
+            }
             if (others.isEmpty()) {
                 return;
             }
@@ -530,6 +551,11 @@ public final class Main extends SimpleApplication {
         liftText.setText("Ascenseur " + lift + " -> " + (d.isEnd() ? "fin de la partie"
                 : "niveau " + d.levelName() + ", ascenseur " + d.arrival())
                 + "   [Espace : destination suivante, Entree : partir]");
+        if (liftScreen == null) {
+            liftScreen = new LiftScreen(assetManager, cam.getWidth(), cam.getHeight());
+            guiNode.attachChild(liftScreen.node());
+        }
+        liftScreen.show(stage, Integer.parseInt(level.number(), 16), liftMenu, liftChoice, hudView);
     }
 
     private void playerHit(int damage, String by) {
@@ -567,7 +593,7 @@ public final class Main extends SimpleApplication {
             for (int t : inventory) {
                 items.add(t - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT);
             }
-            hudView.update(health, w == null || w.unlimited() ? -1 : ammoOf(w), items, selected);
+            hudView.update(health, maxHealth, w == null || w.unlimited() ? -1 : ammoOf(w), items, selected);
         }
     }
 
@@ -1387,7 +1413,8 @@ public final class Main extends SimpleApplication {
                     && (hudView == null || child != hudView.node())
                     && (briefing == null || child != briefing.node())
                     && (outro == null || child != outro.node())
-                    && (anim == null || child != anim.node())) {
+                    && (anim == null || child != anim.node())
+                    && (liftScreen == null || child != liftScreen.node())) {
                 child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         }
@@ -1396,34 +1423,12 @@ public final class Main extends SimpleApplication {
     private void closeLiftMenu() {
         liftMenu = null;
         liftMenuLift = -1;
+        if (liftScreen != null) {
+            liftScreen.hide();
+        }
         if (liftText != null) {
             liftText.setText("");
         }
-    }
-
-    /**
-     * Affiche la carte graphique utilisee et previent franchement si c'est la puce
-     * integree : sous Windows, java.exe ne peut pas choisir sa carte lui-meme.
-     */
-    private String checkGpu() {
-        String renderer = GL11.glGetString(GL11.GL_RENDERER);
-        String vendor = GL11.glGetString(GL11.GL_VENDOR);
-        System.out.println("Carte graphique : " + renderer + " (" + vendor + ")");
-        if (renderer != null && INTEGRATED.matcher(renderer).find()) {
-            String warn = """
-                    ATTENTION : le rendu tourne sur la carte graphique INTEGREE (%s).
-                    Les performances seront mauvaises et toute mesure faite ainsi est fausse.
-                    Correctif : Parametres Windows > Systeme > Affichage > Graphiques,
-                    ajouter java.exe et javaw.exe, et choisir "Hautes performances".""".formatted(renderer);
-            System.err.println(warn);
-            BitmapText t = new BitmapText(guiFont);
-            t.setColor(ColorRGBA.Red);
-            t.setText(warn);
-            t.setLocalTranslation(8, cam.getHeight() / 2f, 0);
-            guiNode.attachChild(t);
-            return "Carte graphique : " + renderer + "  (INTEGREE !)";
-        }
-        return "Carte graphique : " + renderer;
     }
 
     @Override
@@ -1466,6 +1471,10 @@ public final class Main extends SimpleApplication {
             }
             return;
         }
+        if (firesLeft > 0 && clock >= nextFireT) {
+            firesLeft--;
+            fire();
+        }
         if (probeRecharge > 0) {
             probeRecharge -= tpf;
         } else if (probesLeft > 0 && !probing) {
@@ -1484,6 +1493,24 @@ public final class Main extends SimpleApplication {
         }
         runScripts(tpf);
         clock += tpf;
+        if (liftMenu != null) {
+            if (liftHere() != liftMenuLift) {
+                closeLiftMenu();                       // sorti de la cabine
+            } else if (liftScreen != null) {
+                liftScreen.update(tpf);
+            }
+        }
+        if (FPS_LOG) {
+            fpsFrames++;
+            fpsT += tpf;
+            if (fpsT >= 1f) {
+                System.out.printf(Locale.ROOT, "Images/s : %.0f (pire image %.1f ms)%n", fpsFrames / fpsT, fpsWorst * 1000);
+                fpsFrames = 0;
+                fpsT = 0;
+                fpsWorst = 0;
+            }
+            fpsWorst = Math.max(fpsWorst, tpf);
+        }
         if (reportT > 0) {
             reportT -= Math.min(tpf, 1f / 30f);
             if (reportT <= 0) {
