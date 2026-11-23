@@ -5,7 +5,7 @@ MaterialDef Shade {
         Int NumSamplesDepth
         Texture2D Texture
         Texture2D DepthTexture
-        // niveau d'assombrissement (0 = intact, 1 = noir) en fonction de la distance
+        // facteurs R, G, B / 2 de la table d'ombrage en fonction de la distance
         Texture2D ShadeTable
         // distance (en cases) couverte par la table
         Float MaxDistance

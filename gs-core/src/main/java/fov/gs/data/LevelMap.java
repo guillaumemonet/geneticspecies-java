@@ -389,6 +389,14 @@ public final class LevelMap {
         return out;
     }
 
+    /**
+     * Entree de LevelNN.Alpha qui colore les fiches d'objets et de creatures affichees par
+     * le jeu (WORD +0x3C, $4F930 via $565A0).
+     */
+    public int infoTextTable() {
+        return Bytes.u16(data, pointer(HEADER) + 0x3C);
+    }
+
     /** Entree de LevelNN.Alpha qui sert de table d'assombrissement (WORD +0x36). */
     public int shadeTable() {
         return Bytes.u16(data, pointer(HEADER) + 0x36);

@@ -107,6 +107,40 @@ public final class LevelScript {
         /** Point de controle : le jeu sauvegarde la partie (action 23, $51E84). */
         void checkpoint();
 
+        /**
+         * Action 7 ($51AEC) : la table d'ombrage du rendu devient l'entree {@code entry} de
+         * LevelNN.Alpha (13 : eclairage rouge d'alerte du niveau 02).
+         */
+        default void setShadeTable(int entry) {
+            unsupported(7, 0, entry);
+        }
+
+        /**
+         * Action 8 ($51B20) : effet au contact (+0x14) de l'objet de la case, ajoute a la
+         * sante du joueur qui le frole ($53956) ; 0 coupe une barriere (-80 au niveau 02).
+         */
+        default void setTouchEffect(int cell, int value) {
+            unsupported(8, cell, value);
+        }
+
+        /**
+         * Action 16 ($51C48) : affiche la minuterie du bloc ({@code value}, 4 chiffres) dans
+         * la couleur de la table {@code colour} de LevelNN.Alpha.
+         */
+        default void showTimer(int value, int colour) {
+            unsupported(16, value, colour);
+        }
+
+        /** Action 19 ($51DB0) : l'objet en main est retire (comme un objet consomme). */
+        default void removeHeldItem() {
+            unsupported(19, 0, 0);
+        }
+
+        /** Action 27 ($52038) : l'elan du joueur est annule. */
+        default void stopPlayer() {
+            unsupported(27, 0, 0);
+        }
+
         /** Action non reproduite (journal). */
         void unsupported(int code, int a, int b);
     }
@@ -358,6 +392,9 @@ public final class LevelScript {
             case 17 -> {
                 return w.continueHeld();
             }
+            case 18 -> {                                     // $517D8 : la routine d'echec elle-meme
+                return false;
+            }
             default -> {
                 if (c >= 48 && c <= 57) {                     // variables : =, >, <
                     int v = vars[c - 48];
@@ -406,6 +443,11 @@ public final class LevelScript {
             case 13 -> w.damagePlayer(b);
             case 14 -> putWord(block, 4, b);
             case 15 -> putWord(block, 4, sword(block, 4) + b * w.ticks());
+            case 7 -> w.setShadeTable(b);
+            case 8 -> w.setTouchEffect(a, b);
+            case 16 -> w.showTimer(word(block, 4), b);
+            case 19 -> w.removeHeldItem();
+            case 27 -> w.stopPlayer();
             default -> {
                 if (c >= 48 && c <= 57) {
                     vars[c - 48] = b;

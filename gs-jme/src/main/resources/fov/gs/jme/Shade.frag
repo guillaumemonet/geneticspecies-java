@@ -1,7 +1,8 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
-// Assombrissement a la distance de Genetic Species : chaque couleur est multipliee par
-// (1 - L/255), L etant lu dans la table calculee comme le jeu (LevelMap.shadeLevels).
+// Assombrissement a la distance de Genetic Species : chaque canal est multiplie par le
+// facteur de la ligne L de la table d'ombrage (x 2 : un facteur peut depasser 1), L etant
+// lu dans la courbe calculee comme le jeu (LevelMap.shadeLevels).
 
 uniform sampler2D m_Texture;
 uniform sampler2D m_DepthTexture;
@@ -18,6 +19,6 @@ void main() {
     float f = m_FrustumNearFar.y;
     // profondeur de la vue : distance perpendiculaire, comme un moteur a lancer de rayons
     float z = 2.0 * n * f / (f + n - (2.0 * depth - 1.0) * (f - n));
-    float level = texture2D(m_ShadeTable, vec2(clamp(z / m_MaxDistance, 0.0, 1.0), 0.5)).r;
-    gl_FragColor = vec4(color.rgb * (1.0 - level), color.a);
+    vec3 k = texture2D(m_ShadeTable, vec2(clamp(z / m_MaxDistance, 0.0, 1.0), 0.5)).rgb * 2.0;
+    gl_FragColor = vec4(min(color.rgb * k, vec3(1.0)), color.a);
 }
