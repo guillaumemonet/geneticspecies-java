@@ -24,7 +24,10 @@ Les règles de jeu suivantes sont en place :
 - objets : gemmes, croix, inventaire F1-F3, échange ;
 - Help, pause, sauvegarde, reprise après la mort.
 
-## Lot 1 — Menus et terminaux (G)
+## Lot 1 — Menus et terminaux (G) — fait (commits 817e8c3 a 602672d)
+
+Reste du lot : effet des reglages « brightness », « window size » et « floor and ceiling »
+(retenus mais sans effet) ; mots de passe des terminaux bit 10 (aucun dans les niveaux publies).
 
 Les ordinateurs du décor ouvrent les menus du jeu. C'est la plus grosse partie visible qui manque.
 
