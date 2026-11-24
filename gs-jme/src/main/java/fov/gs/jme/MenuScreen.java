@@ -72,7 +72,12 @@ final class MenuScreen {
     private final StringBuilder input = new StringBuilder();
     private boolean waitingKey;
     private int normalTable = 1;
-    /** Pave du curseur ($5AB26) : T[0x50] de la table +0x34, en alpha premultiplie. */
+    /**
+     * Pave du curseur ($5AB26), pose a la position de la plume ($5ABE8) : pendant l'ecriture
+     * juste apres le dernier caractere ecrit, ensuite apres le texte de l'element choisi
+     * (positions relevees a l'ecriture, $5ABF8 ; $5A71C). T[0x50] de la table +0x34, en
+     * alpha premultiplie.
+     */
     private com.jme3.math.ColorRGBA cursor = new com.jme3.math.ColorRGBA(0.3f, 0.3f, 0.3f, 0.3f);
     private com.jme3.asset.AssetManager assets;
 
@@ -94,8 +99,8 @@ final class MenuScreen {
     }
 
     /**
-     * Couleurs : table des textes (LevelNN.Alpha) et pave du curseur pose sur le premier
-     * caractere de l'element choisi ($5AAA8 : table +0x34, ligne 0x50 de $56948).
+     * Couleurs : table des textes (LevelNN.Alpha) et pave du curseur pose apres le texte
+     * de l'element choisi ($5AAA8 : table +0x34, ligne 0x50 de $56948).
      */
     void setTables(int normal, com.jme3.math.ColorRGBA cursorColor, com.jme3.asset.AssetManager assetManager) {
         normalTable = normal;
@@ -138,7 +143,8 @@ final class MenuScreen {
                 entries.add(new Entry(l, i));
             }
         }
-        selected = 0;
+        // a la fin de l'ecriture le jeu choisit le dernier element ($5A6B8)
+        selected = Math.max(0, entries.size() - 1);
         typed = 0;
         render();
         actions.shown(p);
@@ -289,7 +295,10 @@ final class MenuScreen {
             return;
         }
         drawn = 0;
+        penX = -1;
         Entry sel = entries.isEmpty() ? null : current();
+        float selX = -1;
+        float selRow = 0;
         for (int i = 0; i < page.lines().size(); i++) {
             GameMenus.Line l = page.lines().get(i);
             boolean chosen = sel != null && sel.lineIndex() == i;
@@ -298,7 +307,8 @@ final class MenuScreen {
                 case ITEM -> {
                     line(l.text(), l.y(), normalTable);
                     if (chosen) {
-                        cursorAt(l.text(), l.y());
+                        selX = endOf(l.text());
+                        selRow = l.y();
                     }
                 }
                 default -> {
@@ -306,31 +316,50 @@ final class MenuScreen {
                     String v = valueText(l, chosen);
                     line(v, l.valueY(), normalTable);
                     if (chosen) {
-                        cursorAt(v.isBlank() ? "-" : v, l.valueY());
+                        selX = endOf(v);
+                        selRow = l.valueY();
                     }
                 }
             }
         }
+        if (typed < drawn) {
+            if (penX >= 0) {
+                cursorAt(penX, penRow);                // l'ecriture en cours : le curseur suit la plume
+            }
+        } else if (selX >= 0) {
+            cursorAt(selX, selRow);
+        }
+    }
+
+    /** Position de la plume : fin du dernier caractere ecrit. */
+    private float penX;
+    private float penRow;
+
+    /** Abscisse a l'ecran de la fin du texte {@code s}, centre comme {@link #line}. */
+    private float endOf(String s) {
+        String t = s.strip();
+        if (t.isEmpty()) {
+            return screenW / 2f;
+        }
+        return (screenW + painter.width(t)) / 2f;
     }
 
     private String valueText(GameMenus.Line l, boolean chosen) {
         return switch (l.kind()) {
             case OPTION -> l.choices().isEmpty() ? "" : l.choices().get(Math.min(valueOf(l), l.choices().size() - 1));
-            case INPUT -> input + (chosen ? "-" : "");
+            case INPUT -> input.toString();                 // le pave du curseur suit la saisie
             case KEY -> chosen && waitingKey ? "?" : actions.keyName(l.text());
             default -> "";
         };
     }
 
-    /** Pave du curseur sur le premier caractere de la ligne {@code s}. */
-    private void cursorAt(String s, float row) {
-        String t = s.strip();
-        if (t.isEmpty() || assets == null || typed < drawn) {
+    /** Pave du curseur ($5694C de large, une ligne de haut) a partir de {@code x}. */
+    private void cursorAt(float x, float row) {
+        if (assets == null) {
             return;
         }
         float lh = painter.lineHeight();
-        float x = (screenW - painter.width(t)) / 2f;
-        float w = painter.width(t.substring(0, 1));
+        float w = lh * CURSOR_WIDTH / LINE_PIXELS;
         com.jme3.scene.Geometry q = new com.jme3.scene.Geometry("curseur", new com.jme3.scene.shape.Quad(w, lh));
         com.jme3.material.Material m = new com.jme3.material.Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
         m.setColor("Color", cursor);
@@ -341,6 +370,10 @@ final class MenuScreen {
         q.setLocalTranslation(x, screenH - (row + 1) * lh, 0.5f);
         node.attachChild(q);
     }
+
+    /** Largeur du pave du curseur et hauteur d'une ligne, en pixels de la vue 320 x 250. */
+    private static final float CURSOR_WIDTH = 16f;
+    private static final float LINE_PIXELS = 26f;
 
     private void line(String s, float row, int table) {
         String t = s.strip();
@@ -354,6 +387,9 @@ final class MenuScreen {
         }
         float lh = painter.lineHeight();
         float x = (screenW - painter.width(t)) / 2f;
-        painter.draw(node, left < t.length() ? t.substring(0, left) : t, x, screenH - (row + 1) * lh, table, 0);
+        String shown = left < t.length() ? t.substring(0, left) : t;
+        painter.draw(node, shown, x, screenH - (row + 1) * lh, table, 0);
+        penX = x + painter.width(shown);
+        penRow = row;
     }
 }
