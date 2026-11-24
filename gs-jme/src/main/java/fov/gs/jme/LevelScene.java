@@ -2099,8 +2099,11 @@ final class LevelScene {
             if (!a.alive()) {
                 frame = a.deathFirst + Math.min(7, (int) (a.deadT * DEATH_FPS));
             } else {
+                // comme le jeu ($55794) : secteur de 1/8 de tour (arrondi : +$60, /$C0) entre
+                // l'angle de VUE du joueur et l'angle de l'ennemi, pas la direction ennemi ->
+                // camera ; un ennemi au bord de l'ecran garde l'image d'un ennemi au centre
                 Camera cam = vp.getCamera();
-                Vector3f c = cam.getLocation().subtract(spatial.getWorldTranslation());
+                Vector3f c = cam.getDirection().negate();
                 c.y = 0;
                 if (c.lengthSquared() < 1e-6f) {
                     return;
