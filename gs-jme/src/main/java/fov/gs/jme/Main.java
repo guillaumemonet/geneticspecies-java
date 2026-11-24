@@ -1060,6 +1060,7 @@ public final class Main extends SimpleApplication {
                 com.jme3.input.MouseInput.BUTTON_LEFT), new KeyTrigger(KeyInput.KEY_LCONTROL),
                 new KeyTrigger(KeyInput.KEY_RMENU));
         inputManager.addListener((ActionListener) (name, pressed, tpf) -> {
+            fireHeld = pressed;
             if (pressed) {
                 fire();
             }
@@ -1785,6 +1786,9 @@ public final class Main extends SimpleApplication {
      * (+0x04, illimitees si +0x2A), chargeur (+0x08, rechargement +0x26), degats (+0x00) ;
      * l'arme lance le projectile de sa fiche Explode (0x100 + 64 n).
      */
+    /** Bouton de tir tenu : le jeu tire a nouveau des que le delai +0x02 de l'arme est ecoule. */
+    private boolean fireHeld;
+
     private void fire() {
         if (respawnT >= 0 || outro != null || weaponView != null && !weaponView.armed()) {
             return;
@@ -2858,6 +2862,9 @@ public final class Main extends SimpleApplication {
             if (timerNode != null && clock - timerShownAt > 0.25f) {
                 timerNode.detachAllChildren();            // le script a cesse d'afficher la minuterie
             }
+        }
+        if (fireHeld && clock >= nextFireT && heldWeapon() != null) {
+            fire();                                        // tir continu tant que le bouton est tenu
         }
         bob.update(tpf, movement != null && movement.hasMoveInput());
         if (weaponView != null) {
