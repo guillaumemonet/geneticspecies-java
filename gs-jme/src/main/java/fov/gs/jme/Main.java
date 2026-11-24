@@ -223,6 +223,11 @@ public final class Main extends SimpleApplication {
 
     /** Pave du curseur des menus : ligne 0x50 de la table +0x34 ($5AB26), premultiplie. */
     private static ColorRGBA menuCursor(Level lv) {
+        if (lv.alpha().hasTrueColor()) {
+            // mode 24 bits ($5AB8C) : chaque octet de l'ecran + $56948 (= $50), sature a $FF
+            float k = 0x50 / 255f;
+            return new ColorRGBA(k, k, k, MenuScreen.ADDITIVE);
+        }
         int t = lv.map().liftScreenTable();
         if (!lv.alpha().exists(t)) {
             return new ColorRGBA(0.3f, 0.3f, 0.3f, 0.3f);

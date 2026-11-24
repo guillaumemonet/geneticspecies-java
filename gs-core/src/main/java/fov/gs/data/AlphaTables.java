@@ -89,6 +89,19 @@ public final class AlphaTables {
     }
 
     /**
+     * Couleur 24 bits d'une paire d'index (hi, lo) lue dans la table d'ombrage 24 bits associee
+     * a l'entree (forme « paire » du mode 24 bits : RGB = T24[hi][lo], ecran de mort $504F4) ;
+     * -1 sans fichier 24 bits.
+     */
+    public int pairRgb(int entry, int hi, int lo) {
+        int[] t = trueTables(entry);
+        if (t == null || !trueColor.exists(t[1])) {
+            return -1;
+        }
+        return trueColor.rgb(t[1], hi, lo);
+    }
+
+    /**
      * Couleur d'un pixel d'index {@code index} assombri au niveau {@code level} par l'entree
      * {@code entry} (table d'ombrage) : table 24 bits du jeu si possible, sinon la palette.
      */
