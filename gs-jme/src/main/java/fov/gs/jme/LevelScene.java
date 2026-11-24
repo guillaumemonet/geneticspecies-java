@@ -80,6 +80,8 @@ final class LevelScene {
     LevelScene(Level level, AssetManager assets) {
         this.level = level;
         this.assets = assets;
+        // meme condition que le post-traitement de Main (gs.shade) : sans filtre, pas de verre
+        this.glass = level.alpha().hasTrueColor() && !"off".equals(System.getProperty("gs.shade"));
     }
 
     Node build() {
@@ -2025,6 +2027,7 @@ final class LevelScene {
         if (g.getMaterial() != m) {
             float[] wh = spriteSizes.get(frame);
             g.setMaterial(m);
+            g.setQueueBucket(bucketOf(m));
             g.setMesh(new Quad(wh[0], wh[1]));
             g.setLocalTranslation(-wh[0] / 2, 0, 0);
         }
@@ -2529,6 +2532,18 @@ final class LevelScene {
         this.sounds = sounds;
     }
 
+    /** Table de LevelNN.Alpha des sprites « verre » en mode 24 bits ({@link GlassFilter}). */
+    static final int GLASS_TABLE = 15;
+    /** Vrai si le filtre {@link GlassFilter} est en place (mode 24 bits et post-traitement). */
+    private final boolean glass;
+
+    /** File de rendu d'un sprite : Translucent pour le verre, que GlassFilter retire. */
+    private RenderQueue.Bucket bucketOf(Material m) {
+        return m != null && m.getMaterialDef().getAssetName() != null
+                && m.getMaterialDef().getAssetName().endsWith("GlassMask.j3md")
+                ? RenderQueue.Bucket.Translucent : RenderQueue.Bucket.Transparent;
+    }
+
     /** Sprite en billboard pose sur le sol ; null si l'image manque. */
     private Geometry billboard(Node node, int frame, float x, float z) {
         Material m = spriteMaterial(frame);
@@ -2538,7 +2553,7 @@ final class LevelScene {
         float[] wh = spriteSizes.get(frame);
         Geometry g = new Geometry("sprite" + Integer.toHexString(frame), new Quad(wh[0], wh[1]));
         g.setMaterial(m);
-        g.setQueueBucket(RenderQueue.Bucket.Transparent);
+        g.setQueueBucket(bucketOf(m));
         // Quad : origine en bas a gauche ; centre horizontalement dans un pivot
         g.setLocalTranslation(-wh[0] / 2, 0, 0);
         Node pivot = new Node();
@@ -2566,6 +2581,12 @@ final class LevelScene {
                 spriteSizes.put(f, new float[]{fr.image().width() / TEXELS_PER_UNIT,
                     fr.image().height() / TEXELS_PER_UNIT});
                 int table = fr.flags() & 0xFF;
+                if (table == GLASS_TABLE && glass) {
+                    // mode 24 bits : la forme seulement, l'effet est fait par GlassFilter
+                    Material m = new Material(assets, "fov/gs/jme/GlassMask.j3md");
+                    m.setTexture("ColorMap", Textures.sprite(fr, level.palette()));
+                    return m;
+                }
                 if (table == 0 || !level.alpha().exists(table)) {
                     return unshaded(Textures.sprite(fr, level.palette()), true);
                 }

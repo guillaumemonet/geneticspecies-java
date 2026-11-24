@@ -849,6 +849,7 @@ public final class Main extends SimpleApplication {
                     glyphs.setLevel(level.alpha(), level.palette());
                     menu = new MenuScreen(gameMenus, glyphs, new MenuActions(), cam.getWidth(), cam.getHeight());
                     menu.setTables(infoTable(), menuCursor(level), assetManager);
+                    menu.setAdditiveText(level.alpha().hasTrueColor());
                     guiNode.attachChild(menu.node());
                 }
                 messageView = new MessageView(font, assetManager, cam.getWidth(), cam.getHeight());
@@ -1248,6 +1249,9 @@ public final class Main extends SimpleApplication {
             fpp = new FilterPostProcessor(assetManager);
             shadeFilter = new ShadeFilter(lvl.map(), lvl.alpha(), lvl.palette());
             fpp.addFilter(shadeFilter);
+            if (lvl.alpha().hasTrueColor()) {
+                fpp.addFilter(new GlassFilter());          // sprites de la table 15 en 24 bits, apres l'ombrage
+            }
             if (!"off".equals(System.getProperty("gs.bloom"))) {
                 // lueur des lampes, halos et explosions : dans le jeu, des tables d'eclaircissement
                 // (LevelNN.Alpha) ; ici le halo de jME sur les pixels les plus clairs, apres l'ombrage
@@ -1285,6 +1289,7 @@ public final class Main extends SimpleApplication {
         if (glyphs != null) {
             glyphs.setLevel(lvl.alpha(), lvl.palette());
             menu.setTables(lvl.map().infoTextTable(), menuCursor(lvl), assetManager);
+            menu.setAdditiveText(lvl.alpha().hasTrueColor());
         }
         List<LevelMap.Start> arrivals = lvl.map().arrivals();
         LevelMap.Start at = arrivals.get(Math.min(arrival, arrivals.size() - 1));
@@ -1510,6 +1515,8 @@ public final class Main extends SimpleApplication {
      * le pixel passe par la ligne 0x5F de la table 15 de LevelNN.Alpha.
      */
     private Geometry laserDot;
+    /** Mode 24 bits : masque qui efface le vert et le bleu sous le point ($4FEDC). */
+    private Geometry laserMask;
 
     private void updateLaser() {
         fov.gs.data.HandWeapons.Weapon w = heldWeapon();
@@ -1518,6 +1525,9 @@ public final class Main extends SimpleApplication {
         if (!on) {
             if (laserDot != null) {
                 laserDot.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+            }
+            if (laserMask != null) {
+                laserMask.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
             return;
         }
@@ -1530,8 +1540,23 @@ public final class Main extends SimpleApplication {
             laserDot.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Gui);
             guiNode.attachChild(laserDot);
         }
+        boolean trueColor = level.alpha().hasTrueColor();
+        if (trueColor && laserMask == null) {
+            laserMask = new Geometry("viseur-masque", new com.jme3.scene.shape.Quad(scale, scale));
+            com.jme3.material.Material mm = new com.jme3.material.Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+            mm.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.Modulate);
+            mm.setColor("Color", new ColorRGBA(1f, 0f, 0f, 1f));
+            laserMask.setMaterial(mm);
+            laserMask.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Gui);
+            guiNode.attachChild(laserMask);
+        }
         ColorRGBA c = new ColorRGBA(0.37f, 0f, 0f, 0.37f);
-        if (level.alpha().exists(15)) {
+        if (trueColor) {
+            // 24 bits ($4FEDC) : deux canaux mis a 0, le troisieme + $5F sature : le masque
+            // garde le rouge seul, puis le point l'augmente de $5F (ajout : alpha nul)
+            c = new ColorRGBA(0x5F / 255f, 0f, 0f, 0f);
+            laserMask.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+        } else if (level.alpha().exists(15)) {
             fov.gs.data.AlphaTables.Blend b = level.alpha().fit(15, 0x5F, level.palette());
             int p = b.premultiplied();
             c = new ColorRGBA((p >> 16 & 255) / 255f, (p >> 8 & 255) / 255f, (p & 255) / 255f, b.alpha() / 255f);
@@ -1543,6 +1568,10 @@ public final class Main extends SimpleApplication {
         hit.y = LevelScene.WALL_HEIGHT * (0x80 + (short) hands.weaponWord(w.item(), 0x2E)) / 256f;
         Vector3f sc = cam.getScreenCoordinates(hit);
         laserDot.setLocalTranslation(cam.getWidth() / 2f - scale / 2, sc.y - scale / 2, 3);
+        laserDot.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
+        if (laserMask != null) {
+            laserMask.setLocalTranslation(cam.getWidth() / 2f - scale / 2, sc.y - scale / 2, 2.9f);
+        }
         laserDot.setCullHint(sc.z < 1 ? com.jme3.scene.Spatial.CullHint.Inherit : com.jme3.scene.Spatial.CullHint.Always);
     }
 
