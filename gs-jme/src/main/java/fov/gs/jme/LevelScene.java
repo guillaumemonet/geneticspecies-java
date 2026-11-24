@@ -2130,9 +2130,14 @@ final class LevelScene {
      * la camera (une ou deux) ; deux panneaux voisins (casiers d00 sur deux rangees) se
      * montrent l'un a travers l'autre.
      *
-     * <p>Sens de la texture : celui des faces nord et est des murs (u croit vers -X et -Z) sur
-     * les grands cotes ; sur les bouts, la tranche du morceau du bout. A densite de texels
-     * constante, un panneau plus etroit que l'image n'en montre que la partie gauche.
+     * <p>Colonne de l'image ($54A34-$54A48) : le morceau i (+0x2E, numerote depuis la case de
+     * depart le long du pas) donne {@code i*32 + fraction*32}, la fraction etant celle de la
+     * coordonnee du monde le long du bord traverse (z pour un bord en x constant, x pour un
+     * bord en z constant), sans retournement selon le cote ; l'afficheur ($55DD8) lit avec
+     * elle la table des colonnes de l'image (indice x2). Les murs prennent la meme fraction
+     * ($5D142 : colonne*128 dans la bande, rangee a l'envers) : ici u croit donc vers +X et
+     * +Z sur toutes les faces, la ou les murs decroissent. Les images font 128 colonnes : un
+     * panneau de 2 cases n'en montre que la moitie gauche.
      */
     private boolean addPanel(Node node, LevelMap.Placement p) {
         Material m = spriteMaterial(p.type());
@@ -2161,17 +2166,19 @@ final class LevelScene {
         Vector3f eA = new Vector3f(x1, 0, z1);
         Vector3f eB = new Vector3f(x1, 0, z0);
         if (!alongZ) {
-            // grands cotes nord et sud : u = (x1 - x) ; bouts : tranche du morceau du bout
-            quadUp(mb, nA, nB, up, 0, uLong);
-            quadUp(mb, sA, sB, up, uLong, 0);
-            quadUp(mb, wA, wB, up, uLong, uLong - k);
-            quadUp(mb, eA, eB, up, 0, k);
+            // nord et sud : u = (x - x0)*k ; ouest : morceau 0, u = (z - z0)*k ;
+            // est : morceau n-1, u = (n-1 + z - z0)*k
+            quadUp(mb, nA, nB, up, uLong, 0);
+            quadUp(mb, sA, sB, up, 0, uLong);
+            quadUp(mb, wA, wB, up, 0, k);
+            quadUp(mb, eA, eB, up, uLong, uLong - k);
         } else {
-            // grands cotes ouest et est : u = (z1 - z)
-            quadUp(mb, wA, wB, up, uLong, 0);
-            quadUp(mb, eA, eB, up, 0, uLong);
-            quadUp(mb, nA, nB, up, uLong - k, uLong);
-            quadUp(mb, sA, sB, up, k, 0);
+            // ouest et est : u = (z - z0)*k ; nord : morceau 0, u = (x - x0)*k ;
+            // sud : morceau n-1, u = (n-1 + x - x0)*k
+            quadUp(mb, wA, wB, up, 0, uLong);
+            quadUp(mb, eA, eB, up, uLong, 0);
+            quadUp(mb, nA, nB, up, k, 0);
+            quadUp(mb, sA, sB, up, uLong - k, uLong);
         }
         Geometry g = new Geometry("porte" + Integer.toHexString(p.type()), mb.build());
         g.setMaterial(m);
