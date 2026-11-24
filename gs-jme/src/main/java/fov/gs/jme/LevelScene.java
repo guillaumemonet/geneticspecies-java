@@ -1742,9 +1742,11 @@ final class LevelScene {
             for (int f = t.destroyFirst; f <= t.destroyLast; f++) {
                 frames.add(f);
             }
-            // fin de sequence ($55178) : l'image devient la derniere + 1 ; sans le bit 5 de
-            // +0x23, l'objet est retire de la carte ($553D0)
-            frames.add(finalFrame(t));
+            // fin de sequence ($55178) : l'objet reste sur la derniere image ; sans le bit 5
+            // de +0x23, il est retire de la carte ($553D0)
+            if (finalFrame(t) < 0) {
+                frames.add(-1);
+            }
             t.geometry.removeControl(SpriteAnim.class);
             t.geometry.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
             // une image tous les +0x2C ticks ($55148)
@@ -2420,12 +2422,14 @@ final class LevelScene {
         }
     }
 
-    /** Image laissee apres la destruction : derniere + 1 si l'objet reste (bit 5 de +0x23), sinon rien. */
+    /** Image laissee apres la destruction : derniere image de destruction si l'objet reste (bit 5 de +0x23), sinon rien. */
     private int finalFrame(Target t) {
         if ((descriptorByte(t.number, 0x23) & 0x20) == 0) {
             return -1;
         }
-        int f = t.destroyLast + 1;
+        // $55166 : l'image suivante (+1) depasse +0x1E ou manque -> $55178 (subq #1 : on
+        // reste sur la derniere image de destruction). L'image +1 est souvent un autre objet.
+        int f = t.destroyLast;
         ObjectFrames of = level.spritesFor(f);
         return of.visible(level.spriteIndex(f)) ? f : -1;
     }
