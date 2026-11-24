@@ -49,6 +49,23 @@ public final class ExecutableImages {
         throw new GsFormatException("hunk de code introuvable");
     }
 
+    /** Table de 256 couleurs de l'ecran de mort ($50B14 -> $61853, hunk charge en $10000). */
+    private static final int DEATH_REMAP = 0x61853 - 0x10000;
+
+    /**
+     * Couleurs de l'ecran de mort : le jeu les met sur la diagonale de la table 15 de
+     * LevelNN.Alpha ($50AC8, d0 = 1) ; le degrade rouge (0x50 a 0x5F) s'eclaircit, les autres
+     * s'assombrissent. Null si l'executable n'a pas la table attendue.
+     */
+    public static byte[] deathRemap(Path exePath) throws IOException {
+        byte[] hunk = firstCodeHunk(Files.readAllBytes(exePath));
+        if (DEATH_REMAP + 256 > hunk.length) {
+            return null;
+        }
+        byte[] t = java.util.Arrays.copyOfRange(hunk, DEATH_REMAP, DEATH_REMAP + 256);
+        return (t[0x51] & 0xFF) == 0x52 && (t[0x5E] & 0xFF) == 0x5F ? t : null;
+    }
+
     /**
      * Le cercle a anneaux, recadre sur ses pixels non nuls ; masque :
      * pixels non nuls. Null si l'executable n'a pas le cercle a l'emplacement attendu.

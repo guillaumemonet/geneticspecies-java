@@ -1257,6 +1257,9 @@ public final class Main extends SimpleApplication {
             }
             viewPort.addProcessor(fpp);
         }
+        // apres les filtres : la vue telle qu'affichee, pour l'ecran de mort
+        viewPort.removeProcessor(deathCapture);
+        viewPort.addProcessor(deathCapture);
         if (messageView != null) {
             messageView.setLevel(lvl.alpha(), lvl.palette());
         }
@@ -1308,6 +1311,10 @@ public final class Main extends SimpleApplication {
             scene.applyWeapons(hands);
         }
         respawnT = -1;
+        if (deathScreen != null) {
+            guiNode.detachChild(deathScreen.node());
+            deathScreen = null;
+        }
         scene.setPlayerHit(this::playerHit);
         scene.setPickupHandler(this::take);
         if (bodyWeapon < 0) {
@@ -1658,6 +1665,54 @@ public final class Main extends SimpleApplication {
                 cam.getHeight() - 1.4f * h, h);
     }
 
+    /** Ecran de mort du jeu ({@link DeathScreen}) ; null en vie. */
+    private DeathScreen deathScreen;
+    private final FrameCapture deathCapture = new FrameCapture();
+
+    /** Largeur de l'image de l'ecran de mort : celle de la vue du jeu. */
+    private static final int DEATH_WIDTH = 320;
+    /** Table de LevelNN.Alpha de l'ecran de mort ($565A8 = entree 15, $5E346). */
+    private static final int DEATH_TABLE = 15;
+
+    private void startDeathScreen(ByteBuffer shot) {
+        int w = cam.getWidth();
+        int h = cam.getHeight();
+        int dh = Math.max(1, Math.round(DEATH_WIDTH * h / (float) w));
+        fov.gs.data.IndexedImage view = DeathScreen.quantize(shot, w, h, DEATH_WIDTH, dh, level.palette());
+        List<String> lines = new ArrayList<>();
+        fov.gs.data.GameMenus.Page page = gameMenus == null ? null : gameMenus.page(fov.gs.data.GameMenus.TRANSMISSION_END);
+        if (page != null) {
+            for (fov.gs.data.GameMenus.Line l : page.lines()) {
+                lines.add(l.text());
+            }
+        } else {
+            lines.addAll(List.of("transmission", "terminated"));
+        }
+        fov.gs.data.HudFont font = null;
+        try {
+            font = fov.gs.data.HudFont.read(data);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Police des menus illisible : " + e.getMessage());
+        }
+        byte[] blur = level.alpha().copyTable(DEATH_TABLE);
+        try {
+            byte[] remap = fov.gs.data.ExecutableImages.deathRemap(data.resolve(fov.gs.data.GameMenus.FILE));
+            if (blur != null && remap != null) {
+                for (int i = 0; i < 256; i++) {
+                    blur[i * 257] = remap[i];               // diagonale T[i][i] ($50AC8)
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Couleurs de l'ecran de mort illisibles : " + e.getMessage());
+        }
+        deathScreen = new DeathScreen(view, level.palette(), level.alpha(), blur,
+                level.map().menuHighlightTable(), font, lines, assetManager, w, h);
+        guiNode.attachChild(deathScreen.node());
+        if (weaponView != null) {
+            weaponView.node().setCullHint(com.jme3.scene.Spatial.CullHint.Always);
+        }
+    }
+
     private void playerHit(int damage, String by) {
         if (respawnT >= 0) {
             return;
@@ -1672,10 +1727,11 @@ public final class Main extends SimpleApplication {
         System.out.printf(Locale.ROOT, "Touche par %s : -%d, sante %d%n", by, damage, health);
         updateHealth();
         if (health == 0) {
-            respawnT = 2f;
-            healthText.setText("Vous etes mort - le niveau va redemarrer");
+            respawnT = Float.MAX_VALUE;                  // jusqu'a Entree ou tir sur l'ecran de mort
+            healthText.setText("Vous etes mort - Entree pour continuer");
             healthText.setColor(ColorRGBA.Red);
-            showMessage("vous etes mort");
+            deathCapture.request();                      // la vue de cette image, pour l'ecran de mort
+            System.out.println("Mort du joueur (" + by + ")");
         }
     }
 
@@ -2727,7 +2783,8 @@ public final class Main extends SimpleApplication {
                     && (briefing == null || child != briefing.node())
                     && (outro == null || child != outro.node())
                     && (anim == null || child != anim.node())
-                    && (liftScreen == null || child != liftScreen.node())) {
+                    && (liftScreen == null || child != liftScreen.node())
+                    && (deathScreen == null || child != deathScreen.node())) {
                 child.setCullHint(com.jme3.scene.Spatial.CullHint.Always);
             }
         }
@@ -2810,6 +2867,9 @@ public final class Main extends SimpleApplication {
             }
         }
         updateHelp(tpf);
+        if (frames == Integer.getInteger("gs.mort", -1) && respawnT < 0) {
+            playerHit(0x7FFF, "essai");                  // essais : -Dgs.mort=n tue le joueur a l'image n
+        }
         updateLaser();
         if (!movement.isFlying()) {
             Vector3f c = cam.getLocation();
@@ -2823,6 +2883,18 @@ public final class Main extends SimpleApplication {
             mapOverlay.update(cam.getLocation(), cam.getDirection(), tpf);
         }
         if (respawnT >= 0) {
+            ByteBuffer shot = deathCapture.take();
+            if (shot != null && deathScreen == null) {
+                startDeathScreen(shot);
+            }
+            if (deathScreen != null) {
+                deathScreen.update(tpf);
+                if ((enterHeld || fireHeld) && deathScreen.shown() > 1f) {
+                    respawnT = 0;                        // le jeu attend une touche ($50712)
+                }
+            } else if (respawnT > 1e6f && deathCapture.failed()) {
+                respawnT = 2f;
+            }
             respawnT -= tpf;
             if (respawnT < 0) {
                 if (checkpointSaved && Files.exists(GameSave.defaultFile())) {
@@ -2837,6 +2909,7 @@ public final class Main extends SimpleApplication {
                     System.err.println("Redemarrage impossible : " + e.getMessage());
                 }
             }
+            countShot();
             return;
         }
         if (firesLeft > 0 && clock >= nextFireT) {

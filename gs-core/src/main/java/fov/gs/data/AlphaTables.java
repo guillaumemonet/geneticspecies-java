@@ -100,6 +100,15 @@ public final class AlphaTables {
         return pal.rgb(apply(entry, level, index));
     }
 
+    /** Copie de la table {@code entry} (T[s * 256 + d]) ; null si elle manque. */
+    public byte[] copyTable(int entry) {
+        if (!exists(entry)) {
+            return null;
+        }
+        int o = file.pointer(entry);
+        return java.util.Arrays.copyOfRange(data, o, o + TABLE);
+    }
+
     public boolean exists(int entry) {
         return entry >= 0 && entry < ENTRIES && file.pointer(entry) != -1;
     }
