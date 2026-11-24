@@ -80,6 +80,8 @@ final class MenuScreen {
      */
     private com.jme3.math.ColorRGBA cursor = new com.jme3.math.ColorRGBA(0.3f, 0.3f, 0.3f, 0.3f);
     private com.jme3.asset.AssetManager assets;
+    /** Alpha de couleur reserve : pave ajoute a l'ecran (mode 24 bits) au lieu d'etre melange. */
+    static final float ADDITIVE = -1f;
 
     MenuScreen(GameMenus menus, GlyphPainter painter, Actions actions, int screenW, int screenH) {
         this.menus = menus;
@@ -362,8 +364,10 @@ final class MenuScreen {
         float w = lh * CURSOR_WIDTH / LINE_PIXELS;
         com.jme3.scene.Geometry q = new com.jme3.scene.Geometry("curseur", new com.jme3.scene.shape.Quad(w, lh));
         com.jme3.material.Material m = new com.jme3.material.Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
-        m.setColor("Color", cursor);
-        m.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.PremultAlpha);
+        boolean add = cursor.a == ADDITIVE;
+        m.setColor("Color", add ? new com.jme3.math.ColorRGBA(cursor.r, cursor.g, cursor.b, 1f) : cursor);
+        m.getAdditionalRenderState().setBlendMode(add ? com.jme3.material.RenderState.BlendMode.Additive
+                : com.jme3.material.RenderState.BlendMode.PremultAlpha);
         m.getAdditionalRenderState().setDepthWrite(false);
         q.setMaterial(m);
         q.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Gui);

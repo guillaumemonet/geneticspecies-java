@@ -26,6 +26,11 @@ import java.util.List;
  * role lui-meme, celui de gauche, celui du dessus (deja traite : la vue coule vers le bas) et
  * celui du dessous : T[voisin][pixel]. Repete, le melange rougit et brouille la vue.
  *
+ * <p>Mode 24 bits (celui par defaut) : la vue en index est tenue a jour de la meme facon, mais
+ * l'ecran recoit la couleur de la paire (voisin, pixel) dans la table 24 bits associee a la
+ * table 15 (RGB = T24[voisin][pixel], $565D0). Le texte n'est ecrit que dans la vue en index
+ * ($506BE) : il apparait a l'ecran au melange suivant.
+ *
  * <p>Apres 60 images, la page 35 des menus (« transmission terminated ») est ecrite au milieu
  * ($50928) par la table des menus (+0x3A) : une fenetre de 3 lettres avance d'une lettre
  * toutes les 6 images (compteur de 25 a 53 modulo le nombre de lettres), et les lettres deja
@@ -35,6 +40,8 @@ import java.util.List;
 final class DeathScreen {
 
     static final float TICK = 1f / 50f;
+    /** Table de LevelNN.Alpha du melange ($565A8). */
+    static final int TABLE = 15;
     private static final int TEXT_DELAY = 60;
     private static final int STEP = 6;
     private static final int WINDOW = 3;
@@ -46,6 +53,8 @@ final class DeathScreen {
     private final int h;
     private final byte[] screen;
     private final byte[] copy;
+    /** Couleurs affichees en mode 24 bits ; null : palette des index. */
+    private final int[] rgb;
     private final AlphaTables alpha;
     private final byte[] blur;
     private final int textTable;
@@ -71,6 +80,12 @@ final class DeathScreen {
         this.h = view.height();
         this.screen = view.pixels().clone();
         this.copy = new byte[screen.length];
+        this.rgb = alpha != null && alpha.pairRgb(TABLE, 0, 0) >= 0 ? new int[screen.length] : null;
+        if (rgb != null) {
+            for (int i = 0; i < rgb.length; i++) {
+                rgb[i] = palette.rgb(screen[i] & 0xFF);
+            }
+        }
         this.alpha = alpha;
         this.blur = blur;
         this.textTable = textTable;
@@ -127,25 +142,25 @@ final class DeathScreen {
                 case 0 -> {                                       // lui-meme : la diagonale
                     blur[2] = 1;                                  // T[0][2] retouche a chaque tour ($50538)
                     for (int i = 0; i < screen.length; i++) {
-                        screen[i] = blur[(copy[i] & 0xFF) << 8 | screen[i] & 0xFF];
+                        mix(i, copy[i]);
                     }
                 }
                 case 1 -> {                                       // voisin de gauche
                     blur[2] = 1;
                     for (int i = 1; i < screen.length; i++) {
-                        screen[i] = blur[(copy[i - 1] & 0xFF) << 8 | screen[i] & 0xFF];
+                        mix(i, copy[i - 1]);
                     }
                 }
                 case 2 -> {                                       // dessus, deja traite : coule
                     blur[2] = 1;
                     for (int i = w; i < screen.length; i++) {
-                        screen[i] = blur[(screen[i - w] & 0xFF) << 8 | screen[i] & 0xFF];
+                        mix(i, screen[i - w]);
                     }
                 }
                 default -> {                                      // dessous
                     blur[2] = 0x50;
                     for (int i = 0; i < screen.length - w; i++) {
-                        screen[i] = blur[(screen[i + w] & 0xFF) << 8 | screen[i] & 0xFF];
+                        mix(i, screen[i + w]);
                     }
                 }
             }
@@ -156,6 +171,16 @@ final class DeathScreen {
                 position = FIRST;
                 counter = PAUSE;
             }
+        }
+    }
+
+    /** Pixel {@code i} melange avec le voisin {@code nbr} : index par la table 8 bits, couleur 24 bits. */
+    private void mix(int i, byte nbr) {
+        int hi = nbr & 0xFF;
+        int lo = screen[i] & 0xFF;
+        screen[i] = blur[hi << 8 | lo];
+        if (rgb != null) {
+            rgb[i] = alpha.pairRgb(TABLE, hi, lo);
         }
     }
 
@@ -222,7 +247,7 @@ final class DeathScreen {
         rgba.clear();
         for (int y = h - 1; y >= 0; y--) {
             for (int x = 0; x < w; x++) {
-                int c = palette.rgb(screen[y * w + x] & 0xFF);
+                int c = rgb != null ? rgb[y * w + x] : palette.rgb(screen[y * w + x] & 0xFF);
                 rgba.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 0xFF);
             }
         }
