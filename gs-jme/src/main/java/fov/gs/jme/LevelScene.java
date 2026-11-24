@@ -2121,35 +2121,58 @@ final class LevelScene {
     }
 
     /**
-     * Porte ou panneau plat 0x0Dxx, dans son etat ferme (premiere image du type). Le plan
-     * passe par le milieu de la cellule ; la largeur est donnee par les parametres. A
-     * densite de texels constante, une porte plus etroite que l'image n'en montre que la
-     * partie gauche.
+     * Porte ou panneau 0x0Dxx, dans son etat ferme (premiere image du type), comme le jeu :
+     * au chargement ($5E858) chaque case du panneau devient un morceau (pas +1 le long de X,
+     * +0x100 le long de Z, aucun pas : une seule case), rattache a un objet maitre ; au rendu
+     * ($549E2-$54A96), un rayon qui entre dans la case d'un morceau note pour le maitre le
+     * point d'entree : le panneau est dessine sur le bord de ses cases par ou entre le regard.
+     * C'est donc une boite des cases du panneau dont on ne voit que les faces tournees vers
+     * la camera (une ou deux) ; deux panneaux voisins (casiers d00 sur deux rangees) se
+     * montrent l'un a travers l'autre.
+     *
+     * <p>Sens de la texture : celui des faces nord et est des murs (u croit vers -X et -Z) sur
+     * les grands cotes ; sur les bouts, la tranche du morceau du bout. A densite de texels
+     * constante, un panneau plus etroit que l'image n'en montre que la partie gauche.
      */
     private boolean addPanel(Node node, LevelMap.Placement p) {
-        if (!p.panelAlongX() && !p.panelAlongZ()) {
-            return addBox(node, p);
-        }
         Material m = spriteMaterial(p.type());
         if (m == null) {
             return false;
         }
         float[] wh = spriteSizes.get(p.type());
-        float w = p.panelWidth();
-        float uMax = Math.min(1f, w / wh[0]);
-        Vector3f a;
-        Vector3f b;
-        // meme sens de texture que les faces nord et est des murs : u croit vers -X et -Z
-        if (p.panelAlongX()) {
-            a = new Vector3f(p.column() + w, 0, p.row() + 0.5f);
-            b = new Vector3f(p.column(), 0, p.row() + 0.5f);
-        } else {
-            a = new Vector3f(p.column() + 0.5f, 0, p.row() + w);
-            b = new Vector3f(p.column() + 0.5f, 0, p.row());
-        }
-        MeshBuilder mb = new MeshBuilder();
+        int n = Math.max(1, p.panelWidth());
+        boolean alongZ = p.panelAlongZ() && !p.panelAlongX();
+        int cells = p.panelAlongX() || p.panelAlongZ() ? n : 1;
+        float x0 = p.column();
+        float z0 = p.row();
+        float x1 = alongZ ? x0 + 1 : x0 + cells;
+        float z1 = alongZ ? z0 + cells : z0 + 1;
+        float k = 1f / wh[0];                                // u par unite (32 texels)
+        float uLong = cells * k;
         Vector3f up = new Vector3f(0, wh[1], 0);
-        mb.quad(a, b, b.add(up), a.add(up), 0, 0, uMax, 0, uMax, 1, 0, 1);
+        MeshBuilder mb = new MeshBuilder();
+        // faces tournees vers l'exterieur : nord (-Z), sud (+Z), ouest (-X), est (+X)
+        Vector3f nA = new Vector3f(x1, 0, z0);
+        Vector3f nB = new Vector3f(x0, 0, z0);
+        Vector3f sA = new Vector3f(x0, 0, z1);
+        Vector3f sB = new Vector3f(x1, 0, z1);
+        Vector3f wA = new Vector3f(x0, 0, z0);
+        Vector3f wB = new Vector3f(x0, 0, z1);
+        Vector3f eA = new Vector3f(x1, 0, z1);
+        Vector3f eB = new Vector3f(x1, 0, z0);
+        if (!alongZ) {
+            // grands cotes nord et sud : u = (x1 - x) ; bouts : tranche du morceau du bout
+            quadUp(mb, nA, nB, up, 0, uLong);
+            quadUp(mb, sA, sB, up, uLong, 0);
+            quadUp(mb, wA, wB, up, uLong, uLong - k);
+            quadUp(mb, eA, eB, up, 0, k);
+        } else {
+            // grands cotes ouest et est : u = (z1 - z)
+            quadUp(mb, wA, wB, up, uLong, 0);
+            quadUp(mb, eA, eB, up, 0, uLong);
+            quadUp(mb, nA, nB, up, uLong - k, uLong);
+            quadUp(mb, sA, sB, up, k, 0);
+        }
         Geometry g = new Geometry("porte" + Integer.toHexString(p.type()), mb.build());
         g.setMaterial(m);
         g.setQueueBucket(RenderQueue.Bucket.Transparent);
@@ -2157,12 +2180,12 @@ final class LevelScene {
         ObjectFrames.ObjectType ot = level.objects().objectType(p.type());
         if (ot.triggered()) {
             Door door = new Door(frameMaterials(ot), framePeriod(p.type(), 1f / DOOR_FPS),
-                    a.add(b).multLocal(0.5f).addLocal(0, WALL_HEIGHT / 2, 0),
+                    new Vector3f((x0 + x1) / 2, WALL_HEIGHT / 2, (z0 + z1) / 2),
                     level.objects().sound(ObjectFrames.SoundEvent.OPEN, p.type()),
                     level.objects().sound(ObjectFrames.SoundEvent.CLOSE, p.type()));
-            for (int i = 0; i < p.panelWidth(); i++) {
-                int cx = p.panelAlongX() ? p.column() + i : p.column();
-                int cz = p.panelAlongX() ? p.row() : p.row() + i;
+            for (int i = 0; i < cells; i++) {
+                int cx = alongZ ? p.column() : p.column() + i;
+                int cz = alongZ ? p.row() + i : p.row();
                 door.addCell(cx, cz);
             }
             g.addControl(door);
@@ -2173,38 +2196,9 @@ final class LevelScene {
         return true;
     }
 
-    /**
-     * Panneau sans axe (deux premiers octets des parametres nuls) : un bloc qui remplit sa
-     * case, l'image sur ses quatre faces. Au niveau 01, les caissons d1f en (102, 30 a 36)
-     * alternent avec des piliers de mur d'une case ; au niveau 02, les consoles d04.
-     */
-    private boolean addBox(Node node, LevelMap.Placement p) {
-        Material m = spriteMaterial(p.type());
-        if (m == null) {
-            return false;
-        }
-        float[] wh = spriteSizes.get(p.type());
-        int n = Math.max(1, p.panelWidth());
-        float uMax = Math.min(1f, n / wh[0]);
-        float x0 = p.column();
-        float z0 = p.row();
-        Vector3f up = new Vector3f(0, wh[1], 0);
-        MeshBuilder mb = new MeshBuilder();
-        Vector3f[][] faces = {
-            {new Vector3f(x0 + n, 0, z0), new Vector3f(x0, 0, z0)},             // nord
-            {new Vector3f(x0, 0, z0 + n), new Vector3f(x0 + n, 0, z0 + n)},     // sud
-            {new Vector3f(x0, 0, z0), new Vector3f(x0, 0, z0 + n)},             // ouest
-            {new Vector3f(x0 + n, 0, z0 + n), new Vector3f(x0 + n, 0, z0)},     // est
-        };
-        for (Vector3f[] f : faces) {
-            mb.quad(f[0], f[1], f[1].add(up), f[0].add(up), 0, 0, uMax, 0, uMax, 1, 0, 1);
-        }
-        Geometry g = new Geometry("bloc" + Integer.toHexString(p.type()), mb.build());
-        g.setMaterial(m);
-        g.setQueueBucket(RenderQueue.Bucket.Transparent);
-        node.attachChild(g);
-        animate(g, level.objects().objectType(p.type()));
-        return true;
+    /** Quadrilatere vertical de a a b (vu de face, a a gauche), u de ua a ub. */
+    private static void quadUp(MeshBuilder mb, Vector3f a, Vector3f b, Vector3f up, float ua, float ub) {
+        mb.quad(a, b, b.add(up), a.add(up), ua, 0, ub, 0, ub, 1, ua, 1);
     }
 
     /**
@@ -2581,30 +2575,42 @@ final class LevelScene {
                 spriteSizes.put(f, new float[]{fr.image().width() / TEXELS_PER_UNIT,
                     fr.image().height() / TEXELS_PER_UNIT});
                 int table = fr.flags() & 0xFF;
-                if (table == GLASS_TABLE && glass) {
-                    // mode 24 bits : la forme seulement, l'effet est fait par GlassFilter
-                    Material m = new Material(assets, "fov/gs/jme/GlassMask.j3md");
-                    m.setTexture("ColorMap", Textures.sprite(fr, level.palette()));
-                    return m;
+                Material made = makeSpriteMaterial(fr, table);
+                if (made != null && f >= PANEL_FIRST && f < PANEL_END) {
+                    // panneaux : boite dont seules les faces d'entree du regard se voient
+                    made.getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Back);
                 }
-                if (table == 0 || !level.alpha().exists(table)) {
-                    return unshaded(Textures.sprite(fr, level.palette()), true);
-                }
-                // Image melangee au decor par la table LevelNN.Alpha designee par son octet
-                // d'en-tete, reproduite par un melange alpha ajuste sur la table.
-                Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
-                // texture en couleurs prémultipliées : les tables presque additives (feu)
-                // gardent leur teinte ; pas de seuil d'alpha, un pixel additif a alpha ~ 0
-                m.setTexture("ColorMap", Textures.blended(fr, level.palette(), level.alpha(), table));
-                RenderState rs = m.getAdditionalRenderState();
-                rs.setBlendMode(RenderState.BlendMode.PremultAlpha);
-                rs.setDepthWrite(false);
-                rs.setFaceCullMode(RenderState.FaceCullMode.Off);
-                return m;
+                return made;
             } catch (GsFormatException e) {
                 return null;
             }
         });
+    }
+
+    private static final int PANEL_FIRST = 0xD00;
+    private static final int PANEL_END = 0xD80;
+
+    private Material makeSpriteMaterial(ObjectFrames.Frame fr, int table) {
+        if (table == GLASS_TABLE && glass) {
+            // mode 24 bits : la forme seulement, l'effet est fait par GlassFilter
+            Material m = new Material(assets, "fov/gs/jme/GlassMask.j3md");
+            m.setTexture("ColorMap", Textures.sprite(fr, level.palette()));
+            return m;
+        }
+        if (table == 0 || !level.alpha().exists(table)) {
+            return unshaded(Textures.sprite(fr, level.palette()), true);
+        }
+        // Image melangee au decor par la table LevelNN.Alpha designee par son octet
+        // d'en-tete, reproduite par un melange alpha ajuste sur la table.
+        Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
+        // texture en couleurs prémultipliées : les tables presque additives (feu)
+        // gardent leur teinte ; pas de seuil d'alpha, un pixel additif a alpha ~ 0
+        m.setTexture("ColorMap", Textures.blended(fr, level.palette(), level.alpha(), table));
+        RenderState rs = m.getAdditionalRenderState();
+        rs.setBlendMode(RenderState.BlendMode.PremultAlpha);
+        rs.setDepthWrite(false);
+        rs.setFaceCullMode(RenderState.FaceCullMode.Off);
+        return m;
     }
 
     // ---------------------------------------------------------------- controles
@@ -2780,6 +2786,10 @@ final class LevelScene {
         private final List<Float> pos = new ArrayList<>();
         private final List<Float> uv = new ArrayList<>();
         private final List<Integer> idx = new ArrayList<>();
+
+        boolean isEmpty() {
+            return idx.isEmpty();
+        }
 
         void quad(Vector3f a, Vector3f b, Vector3f c, Vector3f d,
                 float ua, float va, float ub, float vb, float uc, float vc, float ud, float vd) {
