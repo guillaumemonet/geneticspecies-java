@@ -16,8 +16,9 @@ package fov.gs.data;
  *               leurs images d'ouverture ; voir {@link LevelMap.Placement}
  *  0xD80-...    autre chose que des images
  * </pre>
- * Le sens gauche-droite des colonnes n'est pas encore confirme (aucune inscription dans
- * les sprites pour trancher) : la colonne 0 est placee a gauche.
+ * La colonne 0 est a gauche : l'afficheur des sprites ($55A3A) lit la table des colonnes
+ * avec un indice qui part de 0 au bord gauche (centre - largeur/2) et croit avec la colonne
+ * de l'ecran (adresse + 1 dans la ligne de 320 octets).
  *
  * Une image :
  * <pre>
