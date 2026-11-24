@@ -633,7 +633,8 @@ public final class Main extends SimpleApplication {
                 yield "sortie";
             }
             case 6 -> {                                   // +0x58 du joueur = 10 : les yeux au ras du sol
-                eyeY = eyeOf(10);
+                eyeBase = 10;                         // et +0x40 = 0xF5 ($601E4)
+                bobAmplitude = 0xF5;
                 yield "yeux au ras du sol";
             }
             case 8 -> {                                   // bits 4 et 2 de +0x25 du joueur effaces
@@ -1462,7 +1463,10 @@ public final class Main extends SimpleApplication {
      * Hauteur des yeux du corps incarne : WORD +0x58 de sa fiche, de 0 (sol) a 255 (plafond)
      * ($547DA : horizon du rendu ; soldat 0xA0, face hugger 0x41 ; la sonde vole a 0x80).
      */
-    private float eyeY = LevelScene.EYE_HEIGHT;
+    /** Hauteur des yeux (+0x58 du corps, 1/256 de mur) et amplitude du balancement (+0x40). */
+    private int eyeBase = 0x80;
+    private int bobAmplitude;
+    private final WalkBob bob = new WalkBob();
 
     private static float eyeOf(int v) {
         return LevelScene.WALL_HEIGHT * Math.max(1, Math.min(255, v)) / 256f;
@@ -1476,7 +1480,8 @@ public final class Main extends SimpleApplication {
         try {
             fov.gs.data.ObjectFrames.EnemyType et = level.objects().enemyType(0x900 + (body - 1) * 0x40);
             if (et.word(0x58) > 0) {
-                eyeY = eyeOf(et.word(0x58));
+                eyeBase = et.word(0x58);
+                bobAmplitude = et.word(0x40);
             }
             movement.setBodySpeeds(et.word(0x3A), et.word(0x3C));
         } catch (RuntimeException e) {
@@ -2774,7 +2779,8 @@ public final class Main extends SimpleApplication {
         updateLaser();
         if (!movement.isFlying()) {
             Vector3f c = cam.getLocation();
-            float y = probing ? eyeOf(0x80) : eyeY;
+            // la sonde : +0x58 = 0x80, +0x40 = 0x50 ($50B68)
+            float y = probing ? eyeOf(0x80 + bob.eyeRise(0x50)) : eyeOf(eyeBase + bob.eyeRise(bobAmplitude));
             if (Math.abs(c.y - y) > 1e-4f) {
                 cam.setLocation(new Vector3f(c.x, y, c.z));
             }
@@ -2823,7 +2829,9 @@ public final class Main extends SimpleApplication {
                 timerNode.detachAllChildren();            // le script a cesse d'afficher la minuterie
             }
         }
+        bob.update(tpf, movement != null && movement.hasMoveInput());
         if (weaponView != null) {
+            weaponView.setBob(bob.state(), bob.weaponPhase());
             weaponView.update(tpf);
         }
         runScripts(tpf);
