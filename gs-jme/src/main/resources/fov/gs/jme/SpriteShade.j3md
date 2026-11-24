@@ -1,0 +1,29 @@
+MaterialDef SpriteShade {
+
+    // Sprite melange au decor par une table de LevelNN.Alpha (fumee, flammes), dessine
+    // apres l'assombrissement (TranslucentBucketFilter) : comme le jeu, l'image est
+    // assombrie a SA distance puis melangee au decor deja assombri.
+    MaterialParameters {
+        // couleurs premultipliees
+        Texture2D ColorMap
+        Texture2D ShadeTable
+        Float MaxDistance
+        Float Brightness : 0
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 GLSL100 : fov/gs/jme/SpriteShade.vert
+        FragmentShader GLSL300 GLSL150 GLSL100 : fov/gs/jme/SpriteShade.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldViewMatrix
+        }
+
+        RenderState {
+            Blend PremultAlpha
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

@@ -2185,7 +2185,7 @@ final class LevelScene {
         }
         Geometry g = new Geometry("porte" + Integer.toHexString(p.type()), mb.build());
         g.setMaterial(m);
-        g.setQueueBucket(RenderQueue.Bucket.Transparent);
+        g.setQueueBucket(bucketOf(m));
         node.attachChild(g);
         ObjectFrames.ObjectType ot = level.objects().objectType(p.type());
         if (ot.triggered()) {
@@ -2429,9 +2429,14 @@ final class LevelScene {
         }
     }
 
-    /** Image laissee apres la destruction : derniere image de destruction si l'objet reste (bit 5 de +0x23), sinon rien. */
+    /**
+     * Image laissee apres la destruction. Le jeu efface les bits 2, 4, 5 et 6 de +0x23 au
+     * debut de la destruction ($57968) ; a la fin ($551A8, $553D0) il retire l'objet de sa
+     * case ($532D0) si le bit 1 de +0x23 est pose (baril 0x21 du niveau 01 : ses flammes
+     * s'eteignent), sinon l'objet reste sur sa derniere image de destruction (debris).
+     */
     private int finalFrame(Target t) {
-        if ((descriptorByte(t.number, 0x23) & 0x20) == 0) {
+        if ((descriptorByte(t.number, 0x23) & 0x02) != 0) {
             return -1;
         }
         // $55166 : l'image suivante (+1) depasse +0x1E ou manque -> $55178 (subq #1 : on
@@ -2541,10 +2546,20 @@ final class LevelScene {
     /** Vrai si le filtre {@link GlassFilter} est en place (mode 24 bits et post-traitement). */
     private final boolean glass;
 
-    /** File de rendu d'un sprite : Translucent pour le verre, que GlassFilter retire. */
+    /** Assombrissement du decor, partage avec les sprites a table ; null : sans post-traitement. */
+    private ShadeFilter shade;
+
+    void setShade(ShadeFilter s) {
+        shade = s;
+    }
+
+    /**
+     * File de rendu d'un sprite : Translucent pour le verre (que GlassFilter retire) et les
+     * sprites a table (dessines apres l'assombrissement par le TranslucentBucketFilter).
+     */
     private RenderQueue.Bucket bucketOf(Material m) {
-        return m != null && m.getMaterialDef().getAssetName() != null
-                && m.getMaterialDef().getAssetName().endsWith("GlassMask.j3md")
+        String def = m == null ? null : m.getMaterialDef().getAssetName();
+        return def != null && (def.endsWith("GlassMask.j3md") || def.endsWith("SpriteShade.j3md"))
                 ? RenderQueue.Bucket.Translucent : RenderQueue.Bucket.Transparent;
     }
 
@@ -2612,6 +2627,13 @@ final class LevelScene {
         }
         // Image melangee au decor par la table LevelNN.Alpha designee par son octet
         // d'en-tete, reproduite par un melange alpha ajuste sur la table.
+        if (shade != null) {
+            // assombrie a sa distance, dessinee apres l'assombrissement du decor
+            Material m = new Material(assets, "fov/gs/jme/SpriteShade.j3md");
+            m.setTexture("ColorMap", Textures.blended(fr, level.palette(), level.alpha(), table));
+            shade.bind(m);
+            return m;
+        }
         Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
         // texture en couleurs prémultipliées : les tables presque additives (feu)
         // gardent leur teinte ; pas de seuil d'alpha, un pixel additif a alpha ~ 0

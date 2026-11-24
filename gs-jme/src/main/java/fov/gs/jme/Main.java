@@ -1228,6 +1228,9 @@ public final class Main extends SimpleApplication {
         }
         level = lvl;
         scene = new LevelScene(lvl, assetManager);
+        shadeFilter = "off".equals(System.getProperty("gs.shade")) ? null
+                : new ShadeFilter(lvl.map(), lvl.alpha(), lvl.palette());
+        scene.setShade(shadeFilter);
         long t0 = System.nanoTime();
         sceneRoot = scene.build();
         rootNode.attachChild(sceneRoot);
@@ -1247,11 +1250,13 @@ public final class Main extends SimpleApplication {
         if (!"off".equals(System.getProperty("gs.shade"))) {
             // assombrissement a la distance calcule comme le jeu (en-tete du niveau, $5E626)
             fpp = new FilterPostProcessor(assetManager);
-            shadeFilter = new ShadeFilter(lvl.map(), lvl.alpha(), lvl.palette());
             fpp.addFilter(shadeFilter);
             if (lvl.alpha().hasTrueColor()) {
                 fpp.addFilter(new GlassFilter());          // sprites de la table 15 en 24 bits, apres l'ombrage
             }
+            // sprites a table (fumee, flammes) : assombris a leur distance puis melanges au
+            // decor deja assombri, comme le jeu, et non assombris a la distance du mur derriere
+            fpp.addFilter(new com.jme3.post.filters.TranslucentBucketFilter());
             if (!"off".equals(System.getProperty("gs.bloom"))) {
                 // lueur des lampes, halos et explosions : dans le jeu, des tables d'eclaircissement
                 // (LevelNN.Alpha) ; ici le halo de jME sur les pixels les plus clairs, apres l'ombrage

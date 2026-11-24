@@ -49,6 +49,23 @@ final class ShadeFilter extends Filter {
         this.alpha = alpha;
         this.palette = palette;
         computeFactors(map.shadeTable());
+        buf = BufferUtils.createByteBuffer(SAMPLES * 4);
+        fill();
+        table = new Texture2D(new Image(Image.Format.RGBA8, SAMPLES, 1, buf, ColorSpace.Linear));
+        table.setMagFilter(Texture.MagFilter.Bilinear);
+        table.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+        table.setWrap(Texture.WrapMode.EdgeClamp);
+    }
+
+    /** Materiaux des sprites a table ({@code SpriteShade.j3md}) qui suivent cette table. */
+    private final java.util.List<Material> sprites = new java.util.ArrayList<>();
+
+    /** Fait assombrir {@code m} (SpriteShade.j3md) a sa distance par la table active. */
+    void bind(Material m) {
+        m.setTexture("ShadeTable", table);
+        m.setFloat("MaxDistance", maxDistance());
+        m.setFloat("Brightness", brightness);
+        sprites.add(m);
     }
 
     /** Table d'ombrage de LevelNN.Alpha en usage ; vrai si elle a change. */
@@ -95,12 +112,6 @@ final class ShadeFilter extends Filter {
 
     @Override
     protected void initFilter(AssetManager manager, RenderManager renderManager, ViewPort vp, int w, int h) {
-        buf = BufferUtils.createByteBuffer(SAMPLES * 4);
-        fill();
-        table = new Texture2D(new Image(Image.Format.RGBA8, SAMPLES, 1, buf, ColorSpace.Linear));
-        table.setMagFilter(Texture.MagFilter.Bilinear);
-        table.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
-        table.setWrap(Texture.WrapMode.EdgeClamp);
         material = new Material(manager, "fov/gs/jme/Shade.j3md");
         material.setTexture("ShadeTable", table);
         material.setFloat("MaxDistance", maxDistance());
@@ -126,6 +137,9 @@ final class ShadeFilter extends Filter {
         brightness = b;
         if (material != null) {
             material.setFloat("Brightness", b);
+        }
+        for (Material m : sprites) {
+            m.setFloat("Brightness", b);
         }
     }
 

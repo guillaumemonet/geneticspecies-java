@@ -75,11 +75,19 @@ final class GlassFilter extends Filter {
     @Override
     protected void postQueue(RenderQueue queue) {
         glass.clear();
+        // seuls les sprites « verre » : les autres (fumee, flammes) restent pour
+        // le TranslucentBucketFilter
         GeometryList list = queue.getList(RenderQueue.Bucket.Translucent);
+        List<Geometry> others = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
-            glass.add(list.get(i));
+            Geometry g = list.get(i);
+            String def = g.getMaterial().getMaterialDef().getAssetName();
+            (def != null && def.endsWith("GlassMask.j3md") ? glass : others).add(g);
         }
         list.clear();
+        for (Geometry g : others) {
+            list.add(g);
+        }
     }
 
     @Override
