@@ -61,6 +61,12 @@ final class GlyphPainter {
         return w;
     }
 
+    /**
+     * Table speciale : lettres ajoutees a l'ecran, chaque canal + intensite du glyphe, sature
+     * (ecriture des menus en mode 24 bits, $5A9F0).
+     */
+    static final int ADDITIVE = -1;
+
     /** Trace {@code s} dans {@code target}, coin bas gauche en (x, y), couleurs de la table. */
     void draw(Node target, String s, float x, float y, int table, float z) {
         for (char c : s.toCharArray()) {
@@ -74,7 +80,7 @@ final class GlyphPainter {
             Material m = new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md");
             m.setTexture("ColorMap", textures.computeIfAbsent(((long) table << 32) | g, k -> texture(img, table)));
             RenderState rs = m.getAdditionalRenderState();
-            rs.setBlendMode(RenderState.BlendMode.PremultAlpha);
+            rs.setBlendMode(table == ADDITIVE ? RenderState.BlendMode.Additive : RenderState.BlendMode.PremultAlpha);
             rs.setDepthWrite(false);
             q.setMaterial(m);
             q.setQueueBucket(RenderQueue.Bucket.Gui);
@@ -94,6 +100,10 @@ final class GlyphPainter {
                 int s = img.index(x, y);
                 if (s == 0) {
                     buf.put((byte) 0).put((byte) 0).put((byte) 0).put((byte) 0);
+                    continue;
+                }
+                if (table == ADDITIVE) {
+                    buf.put((byte) s).put((byte) s).put((byte) s).put((byte) 0xFF);
                     continue;
                 }
                 if (alpha == null || !alpha.exists(table)) {

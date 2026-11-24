@@ -1,0 +1,22 @@
+MaterialDef Glass {
+
+    MaterialParameters {
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        // fournie par FilterPostProcessor (le filtre demande la profondeur pour le masque)
+        Texture2D DepthTexture
+        // forme des sprites « verre » (blanc), voir GlassMask.j3md
+        Texture2D Mask
+        // un pixel de la vue d'origine (320 de large), en coordonnees de texture
+        Float Step
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 GLSL100 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL300 GLSL150 GLSL100 : fov/gs/jme/Glass.frag
+
+        WorldParameters {
+        }
+    }
+}

@@ -1,0 +1,19 @@
+MaterialDef GlassMask {
+
+    // Sprite « verre » (table 15 de LevelNN.Alpha en mode 24 bits) : ne dessine que sa forme
+    // dans le masque du filtre GlassFilter, cachee par le decor deja rendu.
+    MaterialParameters {
+        Texture2D ColorMap
+        Texture2D DepthTexture
+        Vector2 InvResolution
+    }
+
+    Technique {
+        VertexShader GLSL300 GLSL150 GLSL100 : fov/gs/jme/GlassMask.vert
+        FragmentShader GLSL300 GLSL150 GLSL100 : fov/gs/jme/GlassMask.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+        }
+    }
+}

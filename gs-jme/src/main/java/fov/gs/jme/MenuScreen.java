@@ -72,6 +72,15 @@ final class MenuScreen {
     private final StringBuilder input = new StringBuilder();
     private boolean waitingKey;
     private int normalTable = 1;
+    /** Mode 24 bits : lettres ajoutees a l'ecran ($5A986) au lieu de passer par la table. */
+    private boolean additiveText;
+
+    void setAdditiveText(boolean on) {
+        additiveText = on;
+        if (page != null) {
+            render();
+        }
+    }
     /**
      * Pave du curseur ($5AB26), pose a la position de la plume ($5ABE8) : pendant l'ecriture
      * juste apres le dernier caractere ecrit, ensuite apres le texte de l'element choisi
@@ -392,7 +401,7 @@ final class MenuScreen {
         float lh = painter.lineHeight();
         float x = (screenW - painter.width(t)) / 2f;
         String shown = left < t.length() ? t.substring(0, left) : t;
-        painter.draw(node, shown, x, screenH - (row + 1) * lh, table, 0);
+        painter.draw(node, shown, x, screenH - (row + 1) * lh, additiveText ? GlyphPainter.ADDITIVE : table, 0);
         penX = x + painter.width(shown);
         penRow = row;
     }
