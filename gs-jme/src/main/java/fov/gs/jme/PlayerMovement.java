@@ -136,6 +136,11 @@ final class PlayerMovement implements ActionListener {
         }
     }
 
+    /** Une touche de deplacement est tenue (le jeu demarre alors le balancement, $5379C). */
+    boolean hasMoveInput() {
+        return forward || back || left || right;
+    }
+
     boolean isFlying() {
         return flying;
     }

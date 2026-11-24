@@ -153,6 +153,30 @@ public final class HandWeapons {
         return raw == -1 ? -1 : base + FRAME_BASE + raw;
     }
 
+    private static final int BOB_TABLE = 3;
+    public static final int BOB_STATES = 3;
+    public static final int BOB_PHASES = 64;
+
+    /**
+     * Decalage de l'arme pendant la marche (entree 3, lue en $547B6) : le jeu retire ce mot
+     * de l'adresse du coin de la vue avant de dessiner l'arme ($4FC30), soit {x, y} en
+     * pixels de la vue (y vers le bas). Etat 0 au repos : l'arme est deja un peu plus bas.
+     * {0, 0} si le fichier n'a pas cette table.
+     */
+    public int[] bobOffset(int state, int phase) {
+        if (state < 0 || state >= BOB_STATES || file.tableEntries() <= BOB_TABLE) {
+            return new int[2];
+        }
+        int base = file.pointer(BOB_TABLE);
+        int o = base + (state * BOB_PHASES + (phase & BOB_PHASES - 1)) * 2;
+        if (base < 0 || o + 2 > data.length) {
+            return new int[2];
+        }
+        int bytes = -(short) Bytes.u16(data, o);
+        int dy = Math.floorDiv(bytes + viewWidth / 2, viewWidth);
+        return new int[]{bytes - dy * viewWidth, dy};
+    }
+
     /** WORD {@code offset} de la fiche d'arme {@code item} (entree 11). */
     public int weaponWord(int item, int offset) {
         return Bytes.u16(data, file.pointer(WEAPON_TABLE) + item * WEAPON_RECORD + offset);
