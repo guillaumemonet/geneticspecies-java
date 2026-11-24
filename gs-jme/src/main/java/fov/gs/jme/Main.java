@@ -138,6 +138,8 @@ public final class Main extends SimpleApplication {
     /** Une partie a ete enregistree par un point de controle ou une capsule : la mort y ramene. */
     private boolean checkpointSaved;
     private final List<Integer> inventory = new ArrayList<>();
+    /** Carte trouvee dans l'inventaire par la derniere condition « objet en main » d'un script. */
+    private int carriedKey = -1;
     /** Essais : -Dgs.alert=true alerte tous les ennemis et suit le plus proche. */
     private static final boolean ALERT_TEST = Boolean.getBoolean("gs.alert");
     private boolean alertDone;
@@ -2309,6 +2311,7 @@ public final class Main extends SimpleApplication {
         touchedLocked = scene.takeTouchedLockedDoors();
         switchUsed = scene.takeSwitchUsed();
         scriptTicks += tpf * 50f;
+        carriedKey = -1;
         ScriptWorld w = new ScriptWorld((int) scriptTicks);
         scriptTicks -= (int) scriptTicks;
         if (levelScript != null) {
@@ -2355,6 +2358,19 @@ public final class Main extends SimpleApplication {
             }
             return selected <= inventory.size()
                     ? inventory.get(selected - 1) - fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT : 0x20;
+        }
+
+        @Override
+        public boolean carries(int item) {
+            // cartes d'acces et autres objets sans fiche d'arme : l'inventaire suffit
+            if (item < 0 || item >= 32 || hands != null && hands.weapon(item) != null) {
+                return false;
+            }
+            boolean has = item == bodyWeapon || inventory.contains(item + fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT);
+            if (has && itemInHand() != item) {
+                carriedKey = item;                         // retire par l'action 31 a la place de l'objet en main
+            }
+            return has;
         }
 
         @Override
@@ -2473,6 +2489,9 @@ public final class Main extends SimpleApplication {
             // recouvre pas un message ponctuel affiche depuis moins de MESSAGE_HOLD secondes
             boolean continuous = clock - lastRequest.getOrDefault(number, -1f) < 0.25f;
             lastRequest.put(number, clock);
+            if (!continuous && messageT > 0 && text.equals(messageText.getText())) {
+                return;                                    // deja affiche (porte heurtee a nouveau) : pas de repetition
+            }
             if (!text.equals(messageText.getText())) {
                 if (continuous && clock - messageShownAt < MESSAGE_HOLD) {
                     return;
@@ -2589,6 +2608,17 @@ public final class Main extends SimpleApplication {
 
         @Override
         public void removeHeldItem() {
+            int key = carriedKey;
+            carriedKey = -1;
+            if (key >= 0 && itemInHand() != key
+                    && inventory.remove(Integer.valueOf(key + fov.gs.data.HandWeapons.FIRST_ITEM_OBJECT))) {
+                if (selected > inventory.size()) {
+                    selected = 0;
+                }
+                equip();
+                updateHealth();
+                return;
+            }
             if (selected > 0 && selected <= inventory.size()) {
                 inventory.remove(selected - 1);
                 selected = 0;

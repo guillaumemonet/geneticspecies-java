@@ -33,6 +33,15 @@ public final class LevelScript {
         /** Objet d'inventaire en main (0x20 = rien). */
         int itemInHand();
 
+        /**
+         * Le joueur porte l'objet dans un emplacement sans l'avoir en main. Ajout du moteur :
+         * le jeu ne teste que l'objet en main (condition 2) ; ici une carte d'acces suffit
+         * dans l'inventaire.
+         */
+        default boolean carries(int item) {
+            return false;
+        }
+
         /** Objet de la case : null s'il n'y en a pas, sinon vrai s'il est intact. */
         Boolean objectIntact(int cell);
 
@@ -299,7 +308,7 @@ public final class LevelScript {
                 return byteAt(pc, 7) == 0 ? eq : !eq;
             }
             case 2 -> {                                      // objet en main
-                boolean eq = w.itemInHand() == b;
+                boolean eq = w.itemInHand() == b || w.carries(b);
                 return byteAt(pc, 4) == 0 ? eq : !eq;
             }
             case 3 -> {                                      // objet de la case
