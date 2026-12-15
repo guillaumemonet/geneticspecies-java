@@ -137,6 +137,7 @@ final class LevelScene {
         Map<Integer, MeshBuilder> byTexture = new HashMap<>();
         int[][] dirs = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}}; // nord, sud, ouest, est
         Map<Integer, Switch> switchOfCell = groupSwitches(map, wt);
+        Map<Integer, ScriptWall> scriptOfCell = new HashMap<>();
         for (int z = 0; z < LevelMap.HEIGHT; z++) {
             for (int x = 0; x < LevelMap.WIDTH; x++) {
                 int cell = map.wallCell(x, z);
@@ -162,6 +163,11 @@ final class LevelScene {
                         continue;
                     }
                     Switch sw = switchOfCell.get(z * LevelMap.WIDTH + x);
+                    if (sw == null && scriptCells.contains(z * LevelMap.WIDTH + x)) {
+                        scriptOfCell.computeIfAbsent(z * LevelMap.WIDTH + x, c -> new ScriptWall()).faces.add(d);
+                        wallFaces++;
+                        continue;
+                    }
                     addWallFace(sw != null ? sw.mesh : byTexture.computeIfAbsent(tex, t -> new MeshBuilder()),
                             x, z, d, u0, u1);
                     wallFaces++;
@@ -172,22 +178,23 @@ final class LevelScene {
         for (WallTextures.Animation a : wt.animations()) {
             anims.put(a.texture(), a.frames());
         }
+        wallAnims = anims;
         Node node = new Node("murs");
         for (Map.Entry<Integer, MeshBuilder> e : byTexture.entrySet()) {
             Geometry g = new Geometry("mur" + e.getKey(), e.getValue().build());
             g.setMaterial(wallMaterial(e.getKey()));
-            List<Integer> frames = anims.get(e.getKey());
-            if (frames != null) {
-                // murs animes (ventilateurs...) : une image par periode, cadence supposee
-                List<Material> mats = new ArrayList<>();
-                for (int t : frames) {
-                    mats.add(wallMaterial(t));
-                }
-                g.addControl(new FrameCycler(mats, 1f / WALL_ANIM_FPS));
+            if (animateWall(g, e.getKey())) {
                 animatedWalls++;
             }
             node.attachChild(g);
         }
+        for (Map.Entry<Integer, ScriptWall> e : scriptOfCell.entrySet()) {
+            ScriptWall sw = e.getValue();
+            sw.geometry = new Geometry("mur de script " + Integer.toHexString(e.getKey()));
+            drawScriptWall(sw, e.getKey(), wallStripAt(e.getKey()));
+            node.attachChild(sw.geometry);
+        }
+        scriptWalls.putAll(scriptOfCell);
         for (Switch sw : new java.util.LinkedHashSet<>(switchOfCell.values())) {
             sw.geometry = new Geometry("interrupteur" + sw.texture, sw.mesh.build());
             sw.geometry.setMaterial(wallMaterial(sw.texture));
@@ -195,6 +202,51 @@ final class LevelScene {
             switches.add(sw);
         }
         return node;
+    }
+
+    /** Murs animes (ventilateurs...) : une image par periode, cadence supposee. */
+    private boolean animateWall(Geometry g, int texture) {
+        List<Integer> frames = wallAnims.get(texture);
+        if (frames == null) {
+            return false;
+        }
+        List<Material> mats = new ArrayList<>();
+        for (int t : frames) {
+            mats.add(wallMaterial(t));
+        }
+        g.addControl(new FrameCycler(mats, 1f / WALL_ANIM_FPS));
+        return true;
+    }
+
+    private Map<Integer, List<Integer>> wallAnims = Map.of();
+    /** Cases dont les scripts changent la bande murale (action 12, $51BD8). */
+    private java.util.Set<Integer> scriptCells = java.util.Set.of();
+    private final Map<Integer, ScriptWall> scriptWalls = new HashMap<>();
+
+    /** Mur change par un script : une geometrie par case, refaite a chaque changement de bande. */
+    private static final class ScriptWall {
+        final List<int[]> faces = new ArrayList<>();
+        Geometry geometry;
+    }
+
+    /** A appeler avant {@link #build} : ces cases ont leur propre geometrie. */
+    void setScriptCells(java.util.Set<Integer> cells) {
+        scriptCells = cells;
+    }
+
+    private void drawScriptWall(ScriptWall sw, int cell, int strip) {
+        int k = strip % WallTextures.STRIPS_PER_TEXTURE;
+        int tex = strip / WallTextures.STRIPS_PER_TEXTURE;
+        float u1 = (WallTextures.SIZE - WallTextures.STRIP_COLUMNS * k) / (float) WallTextures.SIZE;
+        float u0 = u1 - WallTextures.STRIP_COLUMNS / (float) WallTextures.SIZE;
+        MeshBuilder mb = new MeshBuilder();
+        for (int[] d : sw.faces) {
+            addWallFace(mb, cell % LevelMap.WIDTH, cell / LevelMap.WIDTH, d, u0, u1);
+        }
+        sw.geometry.setMesh(mb.build());
+        sw.geometry.removeControl(FrameCycler.class);
+        sw.geometry.setMaterial(wallMaterial(tex));
+        animateWall(sw.geometry, tex);
     }
 
     /**
@@ -864,10 +916,14 @@ final class LevelScene {
         e.attackRange = Math.max(1.5f, Math.min(SIGHT, w.range()));
     }
 
+    /** Dernier ordre de script de chaque ennemi, redonne au retour dans le niveau ($55550, $5EDE0). */
+    private final Map<Integer, Integer> orders = new HashMap<>();
+
     /** Ordre a l'ennemi dont la case de depart est {@code id} ; faux s'il n'existe pas. */
     boolean commandEnemy(int id, int order) {
         Target t = targetAt(id);
         if (t instanceof EnemyActor e && e.alive()) {
+            orders.put(id, order);
             command(e, order);
             return true;
         }
@@ -879,6 +935,7 @@ final class LevelScene {
         int n = 0;
         for (Target t : targets) {
             if (t instanceof EnemyActor e && e.alive() && (e.number - 0x900) / 0x40 + 1 == body) {
+                orders.put(e.startCell, order);
                 command(e, order);
                 n++;
             }
@@ -1580,7 +1637,7 @@ final class LevelScene {
      */
     record State(java.util.Set<Integer> locked, java.util.Set<Integer> unlocked, java.util.Set<Integer> destroyed,
             java.util.Set<Integer> taken, Map<Integer, Integer> strips, Map<Integer, Integer> touch,
-            List<float[]> dropped) {
+            List<float[]> dropped, Map<Integer, Integer> orders) {
     }
 
     State snapshot() {
@@ -1610,7 +1667,7 @@ final class LevelScene {
             }
         }
         return new State(locked, unlocked, destroyed, taken, new HashMap<>(stripOverride), new HashMap<>(touchOverride),
-                dropped);
+                dropped, new HashMap<>(orders));
     }
 
     /** Remet un niveau dans l'etat ou on l'a laisse (sans sons ni animations). */
@@ -1652,6 +1709,11 @@ final class LevelScene {
         if (s.touch() != null) {
             for (Map.Entry<Integer, Integer> e : s.touch().entrySet()) {
                 setTouchEffect(e.getKey(), e.getValue());
+            }
+        }
+        if (s.orders() != null) {
+            for (Map.Entry<Integer, Integer> e : s.orders().entrySet()) {
+                commandEnemy(e.getKey(), e.getValue());
             }
         }
         if (s.dropped() != null) {
@@ -1896,6 +1958,15 @@ final class LevelScene {
 
     /** Cases des portes verrouillees contre lesquelles le joueur a bute depuis le dernier appel. */
     private final java.util.Set<Integer> touchedLocked = new java.util.HashSet<>();
+    /** Cases des portes que le joueur vient d'ouvrir en les poussant. */
+    private final java.util.Set<Integer> openedDoors = new java.util.HashSet<>();
+
+    java.util.Set<Integer> takeOpenedDoors() {
+        java.util.Set<Integer> out = new java.util.HashSet<>(openedDoors);
+        openedDoors.clear();
+        return out;
+    }
+
     private boolean switchUsed;
     /** Bandes murales changees par les interrupteurs et les scripts. */
     private final Map<Integer, Integer> stripOverride = new HashMap<>();
@@ -1954,12 +2025,19 @@ final class LevelScene {
     }
 
     /**
-     * Change la bande murale d'une case ; seule la texture d'un groupe d'interrupteur peut
-     * changer a l'ecran (les autres murs sont fusionnes par texture). Faux sinon.
+     * Change la bande murale d'une case ; a l'ecran, seuls changent les interrupteurs et les
+     * cases annoncees par {@link #setScriptCells} (les autres murs sont fusionnes). Faux sinon.
      */
     boolean setWallStrip(int cell, int strip) {
         stripOverride.put(cell, strip);
         int tex = strip / WallTextures.STRIPS_PER_TEXTURE;
+        ScriptWall wall = scriptWalls.get(cell);
+        if (wall != null) {
+            if (level.walls().exists(tex)) {
+                drawScriptWall(wall, cell, strip);
+            }
+            return true;
+        }
         for (Switch sw : switches) {
             if (sw.cells.contains(cell)) {
                 if (sw.texture != tex && level.walls().exists(tex)) {
@@ -2317,6 +2395,9 @@ final class LevelScene {
                 continue;
             }
             if (d.open()) {
+                if (byPlayer) {
+                    openedDoors.addAll(d.cells);
+                }
                 if (sounds != null) {
                     sounds.play(d.openSound, d.center);
                 }

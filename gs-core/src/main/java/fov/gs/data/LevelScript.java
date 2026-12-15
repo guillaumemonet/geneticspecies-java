@@ -48,6 +48,20 @@ public final class LevelScript {
         /** Le joueur a bute cette image sur la porte verrouillee de cette case. */
         boolean touchedLockedDoor(int cell);
 
+        /**
+         * Le joueur vient d'ouvrir cette porte en la poussant. Le jeu retient la meme porte
+         * $563E8 dans les deux cas et la condition 4 distingue par le bit 0 de +0x3A
+         * ($5129C, $512AA) : porte qui s'ouvre (b = 0) ou restee fermee (b = 1).
+         */
+        default boolean openedDoor(int cell) {
+            return false;
+        }
+
+        /** Le joueur change d'objet en main ($56890) : met fin a l'attente « immobile » ($5139C). */
+        default boolean switchingItem() {
+            return false;
+        }
+
         /** Corps incarne, numero 1 = ennemi 0x900. */
         int body();
 
@@ -191,6 +205,17 @@ public final class LevelScript {
         return r.clone();
     }
 
+    /** Cases dont un script change la bande murale (action 12). */
+    public static java.util.Set<Integer> wallCells(byte[] records) {
+        java.util.Set<Integer> out = new java.util.HashSet<>();
+        for (int o = 0; records != null && o + 8 <= records.length; o += 8) {
+            if (records[o] == 7 && records[o + 3] == 12) {
+                out.add(Bytes.u16(records, o + 4));
+            }
+        }
+        return out;
+    }
+
     private int op(int pc) {
         return r[pc * 8] & 0xFF;
     }
@@ -322,7 +347,7 @@ public final class LevelScript {
                 return intact == null || !intact;
             }
             case 4 -> {
-                return w.touchedLockedDoor(a);
+                return b != 0 ? w.touchedLockedDoor(a) : w.openedDoor(a);
             }
             case 5 -> {                                      // corps incarne
                 boolean eq = w.body() == b;
@@ -345,7 +370,7 @@ public final class LevelScript {
                 int da = Math.abs(w.playerAngle() - word(pc, 6));
                 int p = w.playerCell();
                 int q = word(pc, 4);
-                if (da <= 0x100 && Math.abs((p >> 8) - (q >> 8)) <= 4 && Math.abs((p & 0xFF) - (q & 0xFF)) <= 4) {
+                if (da <= 0x100 && !w.switchingItem() && Math.abs((p >> 8) - (q >> 8)) <= 4 && Math.abs((p & 0xFF) - (q & 0xFF)) <= 4) {
                     return true;
                 }
                 putWord(pc, 6, 0);

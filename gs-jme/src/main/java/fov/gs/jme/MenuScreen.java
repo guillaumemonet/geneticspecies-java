@@ -286,6 +286,8 @@ final class MenuScreen {
 
     /** Ecriture progressive de l'ecran. */
     void update(float tpf) {
+        pulseT += tpf;
+        pulseCursor();
         if (page == null || typed >= 10_000) {
             return;
         }
@@ -382,6 +384,19 @@ final class MenuScreen {
         q.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Gui);
         q.setLocalTranslation(x, screenH - (row + 1) * lh, 0.5f);
         node.attachChild(q);
+        cursorPad = add ? m : null;
+        pulseCursor();
+    }
+
+    /** Pave du curseur en mode 24 bits : l'ajout suit $56948, qui pulse ($533F8, $5AB8C). */
+    private com.jme3.material.Material cursorPad;
+    private float pulseT;
+
+    private void pulseCursor() {
+        if (cursorPad != null) {
+            float k = LiftScreen.pulseAt((int) (pulseT * 50)) / 255f;
+            cursorPad.setColor("Color", new com.jme3.math.ColorRGBA(k, k, k, 1f));
+        }
     }
 
     /** Largeur du pave du curseur et hauteur d'une ligne, en pixels de la vue 320 x 250. */

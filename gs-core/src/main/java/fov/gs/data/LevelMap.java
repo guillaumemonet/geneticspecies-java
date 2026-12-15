@@ -455,7 +455,7 @@ public final class LevelMap {
         PAUSE(0x77),
         /** +0x78 : fin de la pause ($4FA76). */
         RESUME(0x78),
-        /** +0x6F : depart de l'ascenseur ($5BCC0). */
+        /** +0x6F : changement d'etage sur l'ecran d'ascenseur ($5BCC0). */
         LIFT(0x6F),
         /** +0x74 : lancement de la sonde ($50BA6). */
         PROBE_LAUNCH(0x74),
