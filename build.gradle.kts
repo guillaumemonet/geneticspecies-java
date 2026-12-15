@@ -32,6 +32,11 @@ subprojects {
         System.getProperty("gs.data")?.let {
             systemProperty("gs.data", rootProject.file(it).absolutePath)
         }
+        // Les 19 archives d'Aminet : gradle test -Dgs.data=<chemin> -Dgs.archives=<chemin>
+        System.getProperty("gs.archives")?.let {
+            systemProperty("gs.archives", rootProject.file(it).absolutePath)
+            testLogging.showStandardStreams = true
+        }
     }
 
     dependencies {
