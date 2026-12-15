@@ -150,7 +150,7 @@ public final class Main extends SimpleApplication {
     private int liftMenuLift = -1;
     private int liftChoice;
     /** Rayon (en cases) autour d'un point d'arrivee dans lequel on est « dans la cabine ». */
-    private static final float LIFT_RADIUS = 2.5f;
+    private static final float LIFT_RADIUS = 4.5f;
     private OutroPlayer outro;
     /** Essais : -Dgs.fps=true affiche les images par seconde. */
     private static final boolean FPS_LOG = Boolean.getBoolean("gs.fps");
@@ -203,6 +203,9 @@ public final class Main extends SimpleApplication {
     private int itemEvent;
     private float scriptTicks;
     private java.util.Set<Integer> touchedLocked = java.util.Set.of();
+    private java.util.Set<Integer> openedDoors = java.util.Set.of();
+    /** Objet en main change depuis la derniere image ($56890). */
+    private boolean itemSwitched;
     private boolean switchUsed;
     private BitmapText messageText;
     /** Messages a la police et aux couleurs du jeu ; messageText ne sert qu'a defaut. */
@@ -415,8 +418,7 @@ public final class Main extends SimpleApplication {
                     liftScreen = new LiftScreen(assetManager, cam.getWidth(), cam.getHeight());
                     guiNode.attachChild(liftScreen.node());
                 }
-                liftScreen.setBlend(level.alpha().exists(level.map().liftScreenTable())
-                        ? level.alpha().fit(level.map().liftScreenTable(), LiftScreen.ROW, level.palette()) : null);
+                liftScreen.setLevel(level);
                 liftScreen.show(stage, Integer.parseInt(level.number(), 16));
             } else if (liftScreen != null && liftMenu == null) {
                 liftScreen.hide();
@@ -617,7 +619,7 @@ public final class Main extends SimpleApplication {
             }
             try {
                 System.out.println("Code de niveau « " + text + " » : niveau " + name);
-                showLevel(Level.load(data, name));
+                enterLevel(Level.load(data, name), 0);
             } catch (IOException e) {
                 System.err.println("Niveau " + name + " illisible : " + e.getMessage());
             }
@@ -698,18 +700,42 @@ public final class Main extends SimpleApplication {
                 w.fizzles(), w.noise());
     }
 
+    /**
+     * Oublie la partie ($507B0) : inventaire, munitions, corps, variables des scripts, etat des
+     * niveaux. Le jeu le fait aussi en passant a une autre etape (dizaine du niveau, $5EF4E).
+     */
+    private void resetProgress() {
+        if (scene != null) {
+            scene.stopAllAmbient();
+        }
+        level = null;                                  // rememberLevel ne doit plus rien garder
+        scene = null;
+        memory.clear();
+        stageMemory.clear();
+        knownCells.clear();
+        java.util.Arrays.fill(scriptVars, 0);
+        scriptLong[0] = 0;
+        inventory.clear();
+        ammo.clear();
+        selected = 0;
+        energy = 0;
+        bodyWeapon = -1;
+        fullHealth = true;
+    }
+
+    /** Entre dans un niveau ; tout est remis a zero si l'etape change ($5EF4E). */
+    private void enterLevel(Level lvl, int arrival) {
+        if (level != null && lvl.number().charAt(0) != level.number().charAt(0)) {
+            System.out.println("Nouvelle etape : inventaire, munitions et corps remis a zero");
+            resetProgress();
+        }
+        showLevel(lvl, arrival);
+    }
+
     /** « quit game » : nouvelle partie au premier niveau, etat remis a zero. */
     private void newGame() {
         try {
-            memory.clear();
-            stageMemory.clear();
-            java.util.Arrays.fill(scriptVars, 0);
-            scriptLong[0] = 0;
-            inventory.clear();
-            ammo.clear();
-            selected = 0;
-            bodyWeapon = -1;
-            fullHealth = true;
+            resetProgress();
             checkpointSaved = false;
             showLevel(Level.load(data, "01"));
         } catch (IOException e) {
@@ -1114,11 +1140,7 @@ public final class Main extends SimpleApplication {
         // essai : prendre la k-ieme destination de l'ascenseur ou l'on se trouve
         String liftProp = System.getProperty("gs.lift");
         if (liftProp != null) {
-            // Espace ouvre d'abord la porte de la cabine si elle est fermee, puis le menu
-            for (int tries = 0; tries < 4 && liftMenu == null; tries++) {
-                use();
-                scene.update(cam.getLocation(), 0f);
-            }
+            tryLiftTerminal();
             if (liftMenu != null) {
                 liftChoice = Math.min(Integer.parseInt(liftProp), liftMenu.size() - 1);
                 System.out.println("Essai : destination " + liftChoice + " sur " + liftMenu);
@@ -1180,10 +1202,7 @@ public final class Main extends SimpleApplication {
             openMenu(Integer.getInteger("gs.menu", 0));      // essais : ecran de menu du jeu
         }
         if (Boolean.getBoolean("gs.liftmenu")) {
-            for (int tries = 0; tries < 4 && liftMenu == null; tries++) {
-                use();
-                scene.update(cam.getLocation(), 0f);
-            }
+            tryLiftTerminal();
         }
         if (Boolean.getBoolean("gs.takeover")) {
             LevelScene.EnemyActor e = scene.enemyNear(cam.getLocation(), 40f);
@@ -1231,6 +1250,15 @@ public final class Main extends SimpleApplication {
         shadeFilter = "off".equals(System.getProperty("gs.shade")) ? null
                 : new ShadeFilter(lvl.map(), lvl.alpha(), lvl.palette());
         scene.setShade(shadeFilter);
+        try {
+            stage = StageFile.forLevel(data, lvl.number(), language);
+            java.util.Set<Integer> cells = new java.util.HashSet<>(fov.gs.data.LevelScript.wallCells(stage.stageScript()));
+            cells.addAll(fov.gs.data.LevelScript.wallCells(stage.levelScript(Integer.parseInt(lvl.number(), 16))));
+            scene.setScriptCells(cells);
+        } catch (IOException | RuntimeException e) {
+            stage = null;
+            System.err.println("Fichier d'etape illisible : " + e.getMessage());
+        }
         long t0 = System.nanoTime();
         sceneRoot = scene.build();
         rootNode.attachChild(sceneRoot);
@@ -1287,9 +1315,6 @@ public final class Main extends SimpleApplication {
             mapOverlay = new MapOverlay(assetManager, cam.getWidth(), cam.getHeight());
             guiNode.attachChild(mapOverlay.node());
         }
-        if (level != null && level != lvl) {
-            knownCells.put(level.number(), mapOverlay.known());
-        }
         mapOverlay.setLevel(lvl, knownCells.get(lvl.number()));
         if (glyphs != null) {
             glyphs.setLevel(lvl.alpha(), lvl.palette());
@@ -1344,12 +1369,6 @@ public final class Main extends SimpleApplication {
         }
         equip();
         updateHealth();
-        try {
-            stage = StageFile.forLevel(data, lvl.number(), language);
-        } catch (IOException | RuntimeException e) {
-            stage = null;
-            System.err.println("Fichier d'etape illisible : " + e.getMessage());
-        }
         closeLiftMenu();
         char stageDigit = lvl.number().charAt(0);
         if (lastStage != 0 && stageDigit != lastStage || Boolean.getBoolean("gs.briefing")) {
@@ -1387,11 +1406,19 @@ public final class Main extends SimpleApplication {
 
     /**
      * Action : ouvrir une porte proche, sinon actionner l'interrupteur le plus proche,
-     * sinon, dans une cabine d'ascenseur, ouvrir ou faire defiler le menu des destinations.
+     * ou le terminal jaune d'une cabine d'ascenseur, qui ouvre le plan des destinations.
      */
     private void use() {
-        // terminal vise ($52B8A) : bit 9 menu du jeu, bit 10 mot de passe
+        if (liftMenu != null) {
+            closeLiftMenu();                           // Espace a nouveau : on quitte l'ecran
+            return;
+        }
+        // terminal vise ($52B8A) : bit 8 ascenseur, bit 9 menu du jeu, bit 10 mot de passe
         int attr = scene.wallAttributeAhead(cam.getLocation(), cam.getDirection(), SWITCH_REACH);
+        if ((attr & 0x0100) != 0) {
+            openLift(liftHere());
+            return;
+        }
         if ((attr & 0x0200) != 0) {
             openMenu(fov.gs.data.GameMenus.TERMINAL);
             return;
@@ -1400,41 +1427,48 @@ public final class Main extends SimpleApplication {
             openMenu(fov.gs.data.GameMenus.PASSWORD);
             return;
         }
-        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) > 0
-                || scene.useSwitchNear(cam.getLocation(), SWITCH_REACH)) {
-            return;
+        if (scene.openDoorsNear(cam.getLocation(), DOOR_REACH) == 0) {
+            scene.useSwitchNear(cam.getLocation(), SWITCH_REACH);
         }
-        int lift = liftHere();
-        if (lift < 0 || stage == null) {
-            return;
-        }
-        if (liftMenu == null || liftMenuLift != lift) {
-            // liste de la cabine, etage courant compris : on part de l'etage courant ($5BBAE)
-            List<StageFile.Destination> others = new ArrayList<>(
-                    stage.destinations(Integer.parseInt(level.number(), 16), lift));
-                // choix de ma part : la fin (0xFE) n'est proposee que depuis la derniere etape ;
-            // les cabines d'arrivee des niveaux 01 et 11 la proposent aussi dans les donnees
-            if (!level.number().equals("38")) {
-                others.removeIf(StageFile.Destination::isEnd);
-            }
-            if (others.size() < 2) {
-                openMenu(fov.gs.data.GameMenus.LIFT_FAILURE);   // « this lift is out of order »
+    }
+
+    /**
+     * Plan des destinations de la cabine {@code lift} ($5BB84) : la liste commence sur l'arret
+     * courant ; sans liste ou sans cet arret, « this lift is out of order ». La liste des
+     * cabines de depart des niveaux 01 et 11 contient la fin (0xFE), mais ces cabines n'ont
+     * pas de terminal : seule celle du niveau 38 y mene.
+     */
+    private void openLift(int lift) {
+        List<StageFile.Destination> stops = lift < 0 || stage == null ? List.of()
+                : stage.destinations(Integer.parseInt(level.number(), 16), lift);
+        for (int i = 0; i < stops.size(); i++) {
+            if (stops.get(i).levelName().equals(level.number()) && stops.get(i).arrival() == lift) {
+                liftMenu = stops;
+                liftMenuLift = lift;
+                liftChoice = i;
+                flyCam.setEnabled(false);
+                setMessage("", -1);
+                messageT = 0;
+                showLiftChoice();
                 return;
             }
-            liftMenu = others;
-            liftMenuLift = lift;
-            liftChoice = 0;
-            for (int i = 0; i < others.size(); i++) {
-                if (others.get(i).levelName().equals(level.number()) && others.get(i).arrival() == lift) {
-                    liftChoice = i;
-                }
-            }
-        } else {
-            closeLiftMenu();                           // Espace a nouveau : on quitte l'ecran
-            return;
         }
-        StageFile.Destination d = liftMenu.get(liftChoice);
-        showLiftChoice();
+        openMenu(fov.gs.data.GameMenus.LIFT_FAILURE);
+    }
+
+    /** Essais : se placer devant le terminal de la cabine et l'actionner. */
+    private void tryLiftTerminal() {
+        Vector3f from = cam.getLocation().clone();
+        for (int a = 0; a < 360; a += 5) {
+            Vector3f d = new Vector3f(FastMath.cos(a * FastMath.DEG_TO_RAD), 0, FastMath.sin(a * FastMath.DEG_TO_RAD));
+            if ((scene.wallAttributeAhead(from, d, 5f) & 0x0100) != 0) {
+                cam.setLocation(from.add(d.mult(1f)));
+                cam.lookAtDirection(d, Vector3f.UNIT_Y);
+                use();
+                return;
+            }
+        }
+        System.out.println("Essai : pas de terminal d'ascenseur dans cette cabine");
     }
 
     /** Ecran d'ascenseur sur la destination choisie ; haut / bas changent d'etage. */
@@ -1447,8 +1481,7 @@ public final class Main extends SimpleApplication {
             liftScreen = new LiftScreen(assetManager, cam.getWidth(), cam.getHeight());
             guiNode.attachChild(liftScreen.node());
         }
-        liftScreen.setBlend(level.alpha().exists(level.map().liftScreenTable())
-                ? level.alpha().fit(level.map().liftScreenTable(), LiftScreen.ROW, level.palette()) : null);
+        liftScreen.setLevel(level);
         liftScreen.show(stage, d.level());
         if (backdrop != null) {
             backdrop.show(true);
@@ -1481,6 +1514,7 @@ public final class Main extends SimpleApplication {
             return;
         }
         liftChoice = next;
+        playCommon(LevelMap.CommonSound.LIFT);
         showLiftChoice();
     }
 
@@ -1946,14 +1980,17 @@ public final class Main extends SimpleApplication {
     /** Index de l'ascenseur dont la cabine contient le joueur, -1 sinon. */
     private int liftHere() {
         List<LevelMap.Start> arrivals = level.map().arrivals();
+        int best = -1;
+        float bestD = LIFT_RADIUS * LIFT_RADIUS;
         for (int i = 0; i < arrivals.size(); i++) {
             float dx = arrivals.get(i).x() / (float) LevelMap.CELL_UNITS - cam.getLocation().x;
             float dz = arrivals.get(i).z() / (float) LevelMap.CELL_UNITS - cam.getLocation().z;
-            if (dx * dx + dz * dz <= LIFT_RADIUS * LIFT_RADIUS) {
-                return i;
+            if (dx * dx + dz * dz <= bestD) {
+                bestD = dx * dx + dz * dz;
+                best = i;
             }
         }
-        return -1;
+        return best;
     }
 
     /** Part vers la destination choisie dans le menu de l'ascenseur. */
@@ -1962,7 +1999,7 @@ public final class Main extends SimpleApplication {
             return;
         }
         StageFile.Destination d = liftMenu.get(liftChoice);
-        if (d.levelName().equals(level.number()) && d.arrival() == liftMenuLift) {
+        if (d.levelName().equals(level.number())) {
             closeLiftMenu();                           // meme etage : on reste ($5BCE4)
             return;
         }
@@ -1970,10 +2007,9 @@ public final class Main extends SimpleApplication {
             startOutro();
             return;
         }
-        playCommon(LevelMap.CommonSound.LIFT);
         try {
             System.out.println("Ascenseur : niveau " + d.levelName() + ", arrivee " + d.arrival());
-            showLevel(Level.load(data, d.levelName()), d.arrival());
+            enterLevel(Level.load(data, d.levelName()), d.arrival());
         } catch (IOException | RuntimeException e) {
             System.err.println("Niveau " + d.levelName() + " illisible : " + e.getMessage());
         }
@@ -2112,18 +2148,7 @@ public final class Main extends SimpleApplication {
         if (shot != null) {
             hideTextForShot();
         }
-        inventory.clear();
-        ammo.clear();
-        energy = 0;
-        bodyWeapon = -1;
-        fullHealth = true;
-        java.util.Arrays.fill(scriptVars, 0);
-        scriptLong[0] = 0;
-        selected = 0;
-        memory.clear();
-        stageMemory.clear();
-        level = null;
-        scene = null;
+        resetProgress();
         try {
             showLevel(Level.load(data, levels.get(0)));
         } catch (IOException | RuntimeException e) {
@@ -2287,6 +2312,9 @@ public final class Main extends SimpleApplication {
         if (scene == null || level == null || outro != null) {
             return;
         }
+        if (mapOverlay != null) {
+            knownCells.put(level.number(), mapOverlay.known());
+        }
         memory.put(level.number(), new GameSave.LevelMemory(scene.snapshot(),
                 levelScript == null ? null : levelScript.state()));
         if (stageScript != null) {
@@ -2408,6 +2436,7 @@ public final class Main extends SimpleApplication {
     /** Une image de script, comme le jeu ($4F6FE) : script du niveau, puis celui de l'etape. */
     private void runScripts(float tpf) {
         touchedLocked = scene.takeTouchedLockedDoors();
+        openedDoors = scene.takeOpenedDoors();
         switchUsed = scene.takeSwitchUsed();
         scriptTicks += tpf * 50f;
         carriedKey = -1;
@@ -2424,6 +2453,7 @@ public final class Main extends SimpleApplication {
         }
         levelEntered = false;
         itemEvent = 0;
+        itemSwitched = false;
         if (messageT > 0) {
             messageT -= tpf;
             if (messageT <= 0) {
@@ -2481,6 +2511,16 @@ public final class Main extends SimpleApplication {
         @Override
         public boolean touchedLockedDoor(int cell) {
             return touchedLocked.contains(cell);
+        }
+
+        @Override
+        public boolean openedDoor(int cell) {
+            return openedDoors.contains(cell);
+        }
+
+        @Override
+        public boolean switchingItem() {
+            return itemSwitched;
         }
 
         @Override
@@ -2786,6 +2826,7 @@ public final class Main extends SimpleApplication {
         if (slot != selected) {
             fov.gs.data.HandWeapons.Weapon before = selected < 0 ? null : heldWeapon();
             selected = slot;
+            itemSwitched = true;
             fov.gs.data.HandWeapons.Weapon w = heldWeapon();
             if (w != null && (before == null || before.item() != w.item())) {
                 scene.weaponSound(fov.gs.data.ObjectFrames.SELECT, w.item(), cam.getLocation());   // $4FD26
@@ -2830,6 +2871,10 @@ public final class Main extends SimpleApplication {
     }
 
     private void closeLiftMenu() {
+        if (liftMenu != null) {
+            flyCam.setEnabled(true);
+            inputManager.setCursorVisible(false);
+        }
         liftMenu = null;
         liftMenuLift = -1;
         if (liftScreen != null) {
@@ -2852,7 +2897,7 @@ public final class Main extends SimpleApplication {
             physics.sync();
         }
         // souris : recapturee des qu'aucun ecran ne la libere (perte du focus de la fenetre...)
-        boolean freeCursor = paused || menu != null && menu.isOpen();
+        boolean freeCursor = paused || liftMenu != null || menu != null && menu.isOpen();
         if (!freeCursor && inputManager.isCursorVisible() && !Boolean.getBoolean("gs.fly")) {
             flyCam.setEnabled(true);
             inputManager.setCursorVisible(false);
@@ -2875,6 +2920,12 @@ public final class Main extends SimpleApplication {
                     menu.close();
                 }
             }
+            countShot();
+            return;
+        }
+        if (liftMenu != null) {
+            // ecran d'ascenseur : boucle fermee dans le jeu ($5BC2A), ni monde ni scripts
+            liftScreen.update(tpf);
             countShot();
             return;
         }
@@ -2965,11 +3016,9 @@ public final class Main extends SimpleApplication {
             flyProbe(Math.min(tpf, 1f / 30f));
             scene.update(bodyPos, tpf);
         } else {
-            if (liftMenu == null) {
-                Vector3f before = cam.getLocation().clone();
-                movement.update(tpf);
-                touch(before, tpf);
-            }
+            Vector3f before = cam.getLocation().clone();
+            movement.update(tpf);
+            touch(before, tpf);
             scene.update(cam.getLocation(), tpf);
             if (timerNode != null && clock - timerShownAt > 0.25f) {
                 timerNode.detachAllChildren();            // le script a cesse d'afficher la minuterie
@@ -2985,13 +3034,6 @@ public final class Main extends SimpleApplication {
         }
         runScripts(tpf);
         clock += tpf;
-        if (liftMenu != null) {
-            if (liftHere() != liftMenuLift) {
-                closeLiftMenu();                       // sorti de la cabine
-            } else if (liftScreen != null) {
-                liftScreen.update(tpf);
-            }
-        }
         if (FPS_LOG) {
             fpsFrames++;
             fpsT += tpf;

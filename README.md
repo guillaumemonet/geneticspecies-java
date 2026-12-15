@@ -47,7 +47,7 @@ les modifier ni les convertir sur disque.
 
 Touches du manuel d'origine : flèches haut/bas pour avancer et reculer, gauche/droite pour tourner,
 Maj droite pour courir, Alt droite pour tirer, Espace pour ouvrir une porte, actionner un interrupteur
-ou choisir un étage dans un ascenseur (haut/bas, Entrée pour partir), F1 à F3 pour l'arme du corps
+ou choisir un étage sur le terminal jaune d'un ascenseur (haut/bas, Entrée pour partir), F1 à F3 pour l'arme du corps
 et les deux objets portés (au-dessus d'un objet, inventaire plein : F2/F3 l'échangent), Help (ici H
 ou Inser, tenue ; avec Maj : la créature incarnée) pour la fiche de l'objet en main, Suppr pour la
 sonde de transfert, antislash pour regarder derrière soi, F10 pour la pause, Verr. Maj pour le plan.

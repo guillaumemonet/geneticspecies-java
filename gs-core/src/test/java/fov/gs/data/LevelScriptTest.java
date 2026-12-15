@@ -23,6 +23,7 @@ class LevelScriptTest {
         final List<Integer> messages = new ArrayList<>();
         boolean entered;
         int touched = -1;
+        int opened = -1;
         int playerCell;
         int body = 3;
         boolean enter;
@@ -32,6 +33,7 @@ class LevelScriptTest {
         @Override public int itemInHand() { return 9; }
         @Override public Boolean objectIntact(int cell) { return null; }
         @Override public boolean touchedLockedDoor(int cell) { return cell == touched; }
+        @Override public boolean openedDoor(int cell) { return cell == opened; }
         @Override public int body() { return body; }
         @Override public int playerCell() { return playerCell; }
         @Override public int playerAngle() { return 0; }
@@ -101,7 +103,7 @@ class LevelScriptTest {
                 7, 6, 0, 0, 0,
                 6, 0, 0, 0, 0,
                 2, 0, 0, 0, 0,
-                3, 4, 100, 0, 0,
+                3, 4, 100, 1, 0,
                 3, 5, 0, 3, 0,
                 7, 5, 7, 0, 0,
                 5, 0, 0, 0, 0,
@@ -121,6 +123,30 @@ class LevelScriptTest {
         w.touched = 100;
         ls.run(w);
         assertEquals(List.of(8, 7), w.messages);
+    }
+
+    @Test
+    void porteOuverteOuVerrouillee() {
+        // condition 4 ($51270) : b = 0 porte ouverte par le joueur, b = 1 porte restee fermee
+        byte[] s = rec(
+                2, 0, 0, 0, 0,
+                3, 4, 100, 0, 0,
+                7, 5, 1, 0, 0,
+                6, 0, 0, 0, 0,
+                2, 0, 0, 0, 0,
+                3, 4, 100, 1, 0,
+                7, 5, 2, 0, 0,
+                6, 0, 0, 0, 0,
+                1, 0, 0, 0, 0);
+        LevelScript ls = new LevelScript(s, new int[10], new long[1]);
+        FakeWorld w = new FakeWorld();
+        w.touched = 100;
+        ls.run(w);
+        assertEquals(List.of(2), w.messages);
+        w.touched = -1;
+        w.opened = 100;
+        ls.run(w);
+        assertEquals(List.of(2, 1), w.messages);
     }
 
     @Test
