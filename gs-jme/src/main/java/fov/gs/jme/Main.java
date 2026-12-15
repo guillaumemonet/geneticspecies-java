@@ -791,6 +791,16 @@ public final class Main extends SimpleApplication {
         String number = args.length > 0 ? String.format(Locale.ROOT, "%02d", Integer.parseInt(args[0])) : "01";
         startedWithoutLevel = args.length == 0;
         Path data = args.length > 1 ? Path.of(args[1]) : DEFAULT_DATA;
+        if (args.length <= 1 && !fov.gs.data.GameInstaller.isGameData(data)) {
+            data = SetupWindow.known();
+            if (data == null) {
+                data = SetupWindow.ask();                  // rien d'installe : archives d'Aminet
+            }
+            if (data == null) {
+                return;
+            }
+        }
+        System.out.println("Donnees du jeu : " + data);
         Level level = Level.load(data, number);
         String shotProp = System.getProperty("gs.shot");
 
