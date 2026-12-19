@@ -8,6 +8,8 @@ val jmeVersion = "3.9.0-stable"
 
 dependencies {
     implementation(project(":gs-core"))
+    // logo du studio, recherche, import et telechargement des fichiers du jeu
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.2.1")
     implementation("org.jmonkeyengine:jme3-core:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-desktop:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-lwjgl3:$jmeVersion")
@@ -17,6 +19,11 @@ dependencies {
 
 application {
     mainClass.set("fov.gs.jme.Main")
+}
+
+// config_adf.json (racine du depot) : fichiers attendus et archives Aminet, lu par le lanceur du kit
+tasks.named<ProcessResources>("processResources") {
+    from(rootProject.file("config_adf.json"))
 }
 
 // gradle run                        -> niveau 01 (depuis la racine du projet)
@@ -32,7 +39,8 @@ fun JavaExec.configureGame() {
     workingDir = rootProject.projectDir
     doFirst {
         System.getProperties().forEach { k, v ->
-            if (k.toString().startsWith("gs.")) systemProperty(k.toString(), v.toString())
+            val key = k.toString()
+            if (key.startsWith("gs.") || key == "port.adf.dir") systemProperty(key, v.toString())
         }
     }
 }

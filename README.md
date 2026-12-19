@@ -30,15 +30,19 @@ The [release](https://github.com/guillaumemonet/geneticspecies-java/releases/lat
 `geneticspecies-<version>-windows-x64.zip`. Unzip it and run `GeneticSpecies.exe`, which carries
 its own Java.
 
-**The game files are not included.** If none are found on first start, the program offers to:
+**The game files are not included.** At start-up the studio logo is shown while the program looks
+for them. If none are found, it offers:
 
-- **download the 19 official archives from [Aminet](https://aminet.net/package/game/actio/GS-FullGame01)**
-  (180 MB), where the authors released the full game, check them and extract them;
-- or **use files you already have**: a folder with the `GS-FullGame01.lha` to `GS-FullGame19.lha`
-  archives, or the already extracted game.
+- **Download**: the 19 official archives from [Aminet](https://aminet.net/package/game/actio/GS-FullGame01)
+  (180 MB), where the authors released the full game for free; they are checked (CRC) and
+  extracted;
+- **Import files**: the `GS-FullGame01.lha` to `GS-FullGame19.lha` archives you already have, or the
+  folder where the game is already installed (used as is, not copied). Archives or the folder can
+  also be dropped on the window.
 
-They go to `.genetic-species-java/jeu` in your user folder (about 310 MB). An interrupted download
-resumes where it stopped.
+Files go to `.amiga-ports/geneticspecies/adf` in your user folder (about 310 MB). An interrupted
+download resumes at the first archive not yet extracted. An installation made by a previous version
+(`.genetic-species-java/jeu`) is picked up as is.
 
 The game then opens as it did on the Amiga: prologue, animation, title, then level 1. Space or
 Enter skips a sequence. As in the original, there is no menu at startup: press **Esc** in game.
@@ -83,18 +87,19 @@ You need Java 21; the Gradle wrapper takes care of the rest.
 | `-Dgs.bloom=off`, `-Dgs.reverb=off`, `-Dgs.particules=off` | without the effects added by the port |
 | `-Dgs.god=true`, `-Dgs.giveall=true` | debugging: no damage, all objects |
 | `-Dgs.shot=f.png` | captures the window, then exits |
+| `-Dport.adf.dir=<folder>` | another folder where the game files or archives are looked for |
 
 ## Structure
 
 | Module | Role |
 |---|---|
-| `gs-core` | file formats, level scripts, LHA reader and installer: pure Java, no dependency |
+| `gs-core` | file formats and level scripts: pure Java, no dependency |
 | `gs-jme` | jMonkeyEngine game: 3D, enemies, menus, sound, inputs |
 | `gs-cli` | checking tools: file inventory, extraction, music |
 
 ```
-./gradlew test                                                     # tests on made-up files
-./gradlew test -Dgs.data=<GeneticSpecies folder> -Dgs.archives=<archives folder>  # and on the real ones
+./gradlew test                                    # tests on made-up files
+./gradlew test -Dgs.data=<GeneticSpecies folder>  # and on the real ones
 ```
 
 The formats, how each one was checked and the detailed state of the port are in
@@ -112,31 +117,44 @@ engine's own format. An Android version is planned.
 
 ## Legal Notice & Game Assets
 
-### Independent engine implementation
+### Independent Engine Implementation
 
-This project is an independent reimplementation of the *Genetic Species* engine, developed through
-technical analysis, reverse engineering and compatibility testing. It does not include or
-redistribute the original game's source code.
+This project is an independent reimplementation of the *Genetic Species* engine, designed to reproduce the original game's behavior on modern platforms.
 
-### Original game files
+The engine has been developed through technical analysis, reverse engineering and compatibility testing. It does not include or redistribute the original game's proprietary source code or executables.
 
-**Original game files are not included in this project**, neither in the repository nor in the
-releases. The authors made the full game available free of charge on Aminet, under the terms of
-`GS-Licence.Txt`: non-commercial use, and redistribution only of the complete, unmodified archives.
-It is not in the public domain. The program downloads these archives from Aminet only when the
-player asks for it. The screenshots show the engine running.
+### Original Game Files
+
+This project requires the original game files, the hard-disk installation released on Aminet, to run.
+
+**Original game files are not included in this project**, neither in the repository nor in the releases.
+
+The authors made the full game available free of charge on Aminet, under the terms of `GS-Licence.Txt`: non-commercial use, and redistribution only of the complete, unmodified archives. It is not in the public domain. The program downloads these archives from Aminet only when the player asks for it. The screenshots in this README only illustrate the project.
+
+Eloane Studio does not host, distribute, or provide unauthorized copies of copyrighted game assets.
 
 ### Copyright & Trademarks
 
-Genetic Species © 1995-1998 Marble Eyes Development (Per Bloksgaard, Martin Halberg, Tommy Damskov,
-Magnus Thielsen), all rights reserved. This project is unofficial and is not affiliated with,
-endorsed by, or sponsored by the game's authors or publisher.
+Genetic Species © 1995-1998 Marble Eyes Development (Per Bloksgaard, Martin Halberg, Tommy Damskov, Magnus Thielsen), all rights reserved. All names, trademarks, graphics, music, and other proprietary assets of the game remain the property of their respective copyright holders.
 
-### Third-party components
+This project is an independent, unofficial implementation and is not affiliated with, endorsed by, or sponsored by the original game's developers or publishers.
+
+This project is strictly non-commercial; if a rights holder wishes it to be taken down, just open an issue or contact the author.
+
+### Preservation
+
+The purpose of this project is to preserve the technical behavior and gameplay experience of classic video games while making them accessible on modern systems.
+
+The engine is provided for compatibility, preservation, and educational purposes.
+
+### Third-Party Components
 
 See [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ### Credits
 
-Original game: Marble Eyes Development, published by Vulcan Software (1998).
-Java engine: **Guillaume Monet**.
+Original game: **Marble Eyes Development**, published by Vulcan Software (1998). Java version: **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/en/). Start-up screen, game file search, import and download: [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
+
+### Support
+
+This port is free and will never be monetized. If you would like to support the studio, you can do so, entirely optionally, on [studio.eloane.fr](https://studio.eloane.fr/en/).
