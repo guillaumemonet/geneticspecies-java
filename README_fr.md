@@ -157,7 +157,3 @@ Voir [THIRD-PARTY.md](THIRD-PARTY.md).
 ### Crédits
 
 Jeu d'origine : **Marble Eyes Development**, édité par Vulcan Software (1998). Version Java : **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/). Écran de démarrage, recherche, import et téléchargement des fichiers du jeu : [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
-
-### Soutenir le studio
-
-Ce portage est gratuit et ne sera jamais monétisé. Pour soutenir le studio, de façon entièrement facultative : [studio.eloane.fr](https://studio.eloane.fr/).
