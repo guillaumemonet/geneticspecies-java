@@ -1,0 +1,53 @@
+{
+  "$schema": "../../amiga-port-kit/schema/config_adf.schema.json",
+  "game": "Genetic Species",
+  "id": "geneticspecies",
+  "data": {
+    "required": true,
+    "format": "files",
+    "localImport": true,
+    "files": {
+      "dir": "GeneticSpecies",
+      "required": [
+        "GeneticSpecies.Exe",
+        "Level01.Map",
+        "Level39.Map",
+        "Stage00.English",
+        "Stage03.English"
+      ],
+      "extract": [
+        "GeneticSpecies/",
+        "Manual/",
+        "GS-Licence.Txt"
+      ]
+    },
+    "download": {
+      "enabled": true,
+      "url": "https://aminet.net/package/game/actio/GS-FullGame01",
+      "type": "external",
+      "description": "Full game released for free by Marble Eyes on Aminet — 19 archives (183 MB)",
+      "license": "freeware",
+      "files": [
+        "https://aminet.net/game/actio/GS-FullGame01.lha",
+        "https://aminet.net/game/actio/GS-FullGame02.lha",
+        "https://aminet.net/game/actio/GS-FullGame03.lha",
+        "https://aminet.net/game/actio/GS-FullGame04.lha",
+        "https://aminet.net/game/actio/GS-FullGame05.lha",
+        "https://aminet.net/game/actio/GS-FullGame06.lha",
+        "https://aminet.net/game/actio/GS-FullGame07.lha",
+        "https://aminet.net/game/actio/GS-FullGame08.lha",
+        "https://aminet.net/game/actio/GS-FullGame09.lha",
+        "https://aminet.net/game/actio/GS-FullGame10.lha",
+        "https://aminet.net/game/actio/GS-FullGame11.lha",
+        "https://aminet.net/game/actio/GS-FullGame12.lha",
+        "https://aminet.net/game/actio/GS-FullGame13.lha",
+        "https://aminet.net/game/actio/GS-FullGame14.lha",
+        "https://aminet.net/game/actio/GS-FullGame15.lha",
+        "https://aminet.net/game/actio/GS-FullGame16.lha",
+        "https://aminet.net/game/actio/GS-FullGame17.lha",
+        "https://aminet.net/game/actio/GS-FullGame18.lha",
+        "https://aminet.net/game/actio/GS-FullGame19.lha"
+      ]
+    }
+  }
+}
