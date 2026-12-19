@@ -9,7 +9,7 @@ val jmeVersion = "3.9.0-stable"
 dependencies {
     implementation(project(":gs-core"))
     // logo du studio, recherche, import et telechargement des fichiers du jeu
-    implementation("fr.eloane.kit:kit-launcher-desktop:0.2.1")
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.6.0")
     implementation("org.jmonkeyengine:jme3-core:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-desktop:$jmeVersion")
     implementation("org.jmonkeyengine:jme3-lwjgl3:$jmeVersion")
