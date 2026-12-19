@@ -16,3 +16,8 @@ local.properties
 # Captures du moteur pour la documentation (pas des fichiers du jeu)
 !docs/screenshots/
 !docs/screenshots/*.jpg
+
+# Notes de travail locales (jamais dans le depot)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
