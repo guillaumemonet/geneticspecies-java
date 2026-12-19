@@ -15,6 +15,10 @@ import com.jme3.scene.Node;
 import com.jme3.system.AppSettings;
 import com.jme3.util.BufferUtils;
 import fov.gs.data.GsFile;
+import fr.eloane.kit.data.DataDirs;
+import fr.eloane.kit.data.DiskSet;
+import fr.eloane.kit.data.PortConfig;
+import fr.eloane.kit.launcher.PortLauncher;
 import fov.gs.data.Level;
 import fov.gs.data.LevelMap;
 import fov.gs.data.StageFile;
@@ -50,7 +54,8 @@ import javax.imageio.ImageIO;
  */
 public final class Main extends SimpleApplication {
 
-    private static final Path DEFAULT_DATA = Path.of("..", "sources", "Genetics", "GeneticSpecies");
+    /** Fichiers du jeu a cote du depot, pendant le developpement. */
+    private static final Path DEV_DATA = Path.of("..", "sources", "Genetics");
     private static final Pattern LEVEL_MAP = Pattern.compile("Level(\\d\\d)\\.Map");
 
     /** Distance a laquelle Espace ou E ouvre une porte (centre de la porte, en cellules). */
@@ -790,15 +795,9 @@ public final class Main extends SimpleApplication {
     public static void main(String[] args) throws IOException {
         String number = args.length > 0 ? String.format(Locale.ROOT, "%02d", Integer.parseInt(args[0])) : "01";
         startedWithoutLevel = args.length == 0;
-        Path data = args.length > 1 ? Path.of(args[1]) : DEFAULT_DATA;
-        if (args.length <= 1 && !fov.gs.data.GameInstaller.isGameData(data)) {
-            data = SetupWindow.known();
-            if (data == null) {
-                data = SetupWindow.ask();                  // rien d'installe : archives d'Aminet
-            }
-            if (data == null) {
-                return;
-            }
+        Path data = args.length > 1 ? Path.of(args[1]) : findData();
+        if (data == null) {
+            return;                                        // le joueur a quitte le lanceur
         }
         System.out.println("Donnees du jeu : " + data);
         Level level = Level.load(data, number);
@@ -814,6 +813,36 @@ public final class Main extends SimpleApplication {
         app.setShowSettings(false);
         app.setDisplayStatView(false);
         app.start();
+    }
+
+    /**
+     * Lanceur commun (amiga-port-kit) : logo du studio, recherche des fichiers du jeu, sinon
+     * import des archives Aminet, d'un dossier deja installe, ou telechargement. Les
+     * installations faites par les versions precedentes du moteur sont reprises telles quelles.
+     */
+    private static Path findData() {
+        PortConfig config;
+        try {
+            config = PortConfig.locate(Main.class.getClassLoader());
+        } catch (IOException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+        DataDirs base = DataDirs.desktop(config);
+        List<Path> search = new ArrayList<>(base.search());
+        Path old = GameSave.defaultFile().getParent();
+        search.add(old.resolve("jeu"));                    // ancienne installation (archives d'Aminet)
+        try {
+            Path chosen = old.resolve("donnees.txt");      // ancien dossier choisi par le joueur
+            if (Files.exists(chosen)) {
+                search.add(Path.of(Files.readString(chosen).strip()));
+            }
+        } catch (IOException | RuntimeException e) {
+            // fichier illisible : on s'en passe
+        }
+        search.add(DEV_DATA.toAbsolutePath().normalize());
+        DiskSet set = PortLauncher.launch(config, PortLauncher.Options.defaults()
+                .withDirs(new DataDirs(base.storage(), search)).withExitOnQuit(false));
+        return set == null ? null : set.root().orElse(null);
     }
 
     /** Numeros des niveaux jouables du dossier (fichier Map avec l'en-tete Genetic_Species). */

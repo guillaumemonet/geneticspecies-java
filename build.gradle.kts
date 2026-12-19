@@ -3,7 +3,7 @@ plugins {
 }
 
 allprojects {
-    version = "0.1.0"
+    version = "0.2.0"
 }
 
 subprojects {
@@ -31,11 +31,6 @@ subprojects {
         // designerait rien, et les tests s'ignoreraient en silence.
         System.getProperty("gs.data")?.let {
             systemProperty("gs.data", rootProject.file(it).absolutePath)
-        }
-        // Les 19 archives d'Aminet : gradle test -Dgs.data=<chemin> -Dgs.archives=<chemin>
-        System.getProperty("gs.archives")?.let {
-            systemProperty("gs.archives", rootProject.file(it).absolutePath)
-            testLogging.showStandardStreams = true
         }
     }
 
