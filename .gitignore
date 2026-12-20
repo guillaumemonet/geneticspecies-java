@@ -21,3 +21,7 @@ local.properties
 CLAUDE.md
 CLAUDE.local.md
 .claude/
+
+# Signature Android (hors depot)
+keystore.properties
+*.jks

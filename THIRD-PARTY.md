@@ -1,22 +1,15 @@
 # Third-party components / Composants tiers
 
-The packaged application includes the following libraries, under their own licences.
+The packaged application (Windows; Android uses only the Java code of the port and the kit) includes the following libraries, under their own licences.
 L'application livrée contient les bibliothèques suivantes, chacune sous sa licence.
 
 | Component | Licence | Source |
 |---|---|---|
-| jMonkeyEngine 3.9 | BSD 3-Clause | https://github.com/jMonkeyEngine/jmonkeyengine |
-| LWJGL 3.3, LWJGL3-AWT | BSD 3-Clause | https://github.com/LWJGL/lwjgl3 |
+| LWJGL 3.3 | BSD 3-Clause | https://github.com/LWJGL/lwjgl3 |
 | GLFW | zlib/libpng | https://www.glfw.org/license.html |
 | OpenAL Soft | LGPL 2.0 or later (separate, replaceable library) | https://github.com/kcat/openal-soft |
 | jemalloc | BSD 2-Clause | https://github.com/jemalloc/jemalloc |
-| JBullet, stack-alloc | zlib | http://jbullet.advel.cz/ |
-| vecmath | GPL 2 with Classpath Exception | https://github.com/hharrison/vecmath |
 | Java runtime (Eclipse Temurin, OpenJDK) | GPL 2 with Classpath Exception, see `runtime/legal` | https://adoptium.net/ |
-
-## jMonkeyEngine
-
-Copyright (c) 2009-2025 jMonkeyEngine. All rights reserved.
 
 ## LWJGL
 

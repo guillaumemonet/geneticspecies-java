@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Une double helice stylisee (« genetic »), dans la zone sure (66 dp au centre de 108). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#E8C040"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M40,28 C68,40 40,54 68,66 C40,78 40,78 40,80" />
+    <path
+        android:strokeColor="#40D060"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M68,28 C40,40 68,54 40,66 C68,78 68,78 68,80" />
+    <path
+        android:strokeColor="#C0E0C0"
+        android:strokeWidth="3"
+        android:pathData="M48,34 L60,34 M48,47 L60,47 M48,60 L60,60 M48,73 L60,73" />
+</vector>
