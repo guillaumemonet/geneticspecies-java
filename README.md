@@ -1,4 +1,4 @@
-# Genetic Species — Java / jMonkeyEngine engine
+# Genetic Species — Java engine (Windows, Android)
 
 *[Version française](README_fr.md)*
 
@@ -7,7 +7,8 @@ a first-person shooter for the Amiga AGA.
 
 ![Level 1, DOOR SEAL guarded by a robot](docs/screenshots/niveau01-door-seal.jpg)
 
-Written entirely in Java 21 on **jMonkeyEngine 3.9**, without emulation: the original files are
+Written entirely in Java 21, without emulation, drawn with OpenGL (LWJGL on PC, OpenGL ES on Android)
+through [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit): the original files are
 decoded on the fly, in memory, when each level loads. The game rules (doors, scripts, lifts, enemy
 AI, weapons, body snatching) follow the disassembled 68k code of the original executable.
 
@@ -28,7 +29,7 @@ AI, weapons, body snatching) follow the disassembled 68k code of the original ex
 
 The [release](https://github.com/guillaumemonet/geneticspecies-java/releases/latest) provides
 `geneticspecies-<version>-windows-x64.zip`. Unzip it and run `GeneticSpecies.exe`, which carries
-its own Java.
+its own Java. For Android (8.0 or later), install `geneticspecies-<version>.apk`.
 
 **The game files are not included.** At start-up the studio logo is shown while the program looks
 for them. If none are found, it offers:
@@ -43,6 +44,8 @@ for them. If none are found, it offers:
 Files go to `.amiga-ports/geneticspecies/adf` in your user folder (about 310 MB). An interrupted
 download resumes at the first archive not yet extracted. An installation made by a previous version
 (`.genetic-species-java/jeu`) is picked up as is.
+
+On Android, the same choices appear at first launch; files stay in the app's storage.
 
 The game then opens as it did on the Amiga: prologue, animation, title, then level 1. Space or
 Enter skips a sequence. As in the original, there is no menu at startup: press **Esc** in game.
@@ -63,11 +66,20 @@ Enter skips a sequence. As in the original, there is no menu at startup: press *
 | Tab, Caps Lock | portable map |
 | backslash | look behind |
 | F5 / F9 | save / load |
-| F10 | pause |
+| Pause, P | pause |
 | Esc | game menu: level code, load, settings, quit |
 | Enter | continue after a mission message |
 
-Keys can be redefined in the menu. In a lift: up / down, then Enter.
+Keys can be redefined in the menu. In a lift: up / down, then Enter. The first click in the window
+captures the mouse.
+
+The window keys come from amiga-port-kit: **F10** 3D resolution (Amiga, low, high, screen),
+**F11** full screen, **F12** rendering (sharp pixels, scanlines, CRT…). God mode and "give all" are
+reached with their level codes. Gamepads work as well.
+
+On Android, a touch pad is drawn beside the picture: the cross moves and turns, FIRE fires, OPEN
+opens doors, ENTER confirms, PROBE launches the probe, MAP and MENU at the top; dragging on the picture
+turns the view. Gamepads and physical keyboards work too.
 
 ## Run from source
 
@@ -77,16 +89,18 @@ You need Java 21; the Gradle wrapper takes care of the rest.
 ./gradlew run                                    # opening, then level 1
 ./gradlew run --args="38"                        # straight to level 38
 ./gradlew run --args="01 C:/games/GeneticSpecies"  # with your own folder
-./gradlew jpackageZip                            # standalone package, in gs-jme/build/distributions/
+./gradlew jpackageZip                            # standalone package, in gs-desktop/build/distributions/
+./gradlew :android:assembleRelease               # Android APK (needs the Android SDK in local.properties)
 ```
 
 | Option | Effect |
 |---|---|
 | `-Dgs.langue=French` | language of messages and briefings (English by default; German, Italian…) |
 | `-Dgs.intro=false` | without the opening |
-| `-Dgs.bloom=off`, `-Dgs.reverb=off`, `-Dgs.particules=off` | without the effects added by the port |
+| `-Dgs.particules=off` | without the sparks added by the port |
 | `-Dgs.god=true`, `-Dgs.giveall=true` | debugging: no damage, all objects |
-| `-Dgs.shot=f.png` | captures the window, then exits |
+| `-Dgs.shot=f.png` | captures the picture, then exits |
+| `-Dgs.keys=40:RETURN+,50:RETURN-` | testing: keys pressed (`+`) and released (`-`) at given game steps |
 | `-Dport.adf.dir=<folder>` | another folder where the game files or archives are looked for |
 
 ## Structure
@@ -94,7 +108,9 @@ You need Java 21; the Gradle wrapper takes care of the rest.
 | Module | Role |
 |---|---|
 | `gs-core` | file formats and level scripts: pure Java, no dependency |
-| `gs-jme` | jMonkeyEngine game: 3D, enemies, menus, sound, inputs |
+| `gs-game` | the game, shared by PC and Android: 3D, enemies, menus, sound, inputs; small OpenGL scene engine |
+| `gs-desktop` | PC launcher: window, keyboard and mouse, sound (amiga-port-kit) |
+| `android` | Android app: kit launcher, game screen, touch pad |
 | `gs-cli` | checking tools: file inventory, extraction, music |
 
 ```
@@ -113,7 +129,7 @@ The missions have not yet all been played from start to finish: please
 [report](https://github.com/guillaumemonet/geneticspecies-java/issues) anything that blocks.
 
 The CD audio music is not part of the Aminet release, so levels have no music. Saved games use the
-engine's own format. An Android version is planned.
+engine's own format.
 
 ## Legal Notice & Game Assets
 

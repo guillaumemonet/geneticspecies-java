@@ -3,10 +3,11 @@ plugins {
 }
 
 allprojects {
-    version = "0.2.0"
+    version = "0.3.0"
 }
 
-subprojects {
+// le module android a son propre plugin (AGP)
+configure(subprojects.filter { it.name != "android" }) {
     apply(plugin = "java")
 
     repositories {
