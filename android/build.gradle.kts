@@ -73,8 +73,8 @@ android {
 dependencies {
     // bibliotheque commune des portages (ports/amiga-port-kit) : lanceur (logo, recherche,
     // import et telechargement), ecran de jeu, mode 3D GLES, pad tactile ; son par AudioTrack
-    implementation("fr.eloane.kit:kit-display-android:0.12.0")
-    implementation("fr.eloane.kit:kit-audio-android:0.12.0")
+    implementation("fr.eloane.kit:kit-display-android:0.14.0")
+    implementation("fr.eloane.kit:kit-audio-android:0.14.0")
 }
 
 /** Copie config_adf.json (racine du depot) dans les assets, ou le lanceur commun le lit. */

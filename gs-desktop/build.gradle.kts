@@ -7,10 +7,10 @@ description = "Genetic Species sur PC : fenetre OpenGL (LWJGL), son OpenAL, lanc
 dependencies {
     implementation(project(":gs-game"))
     // logo du studio, recherche, import et telechargement des fichiers du jeu
-    implementation("fr.eloane.kit:kit-launcher-desktop:0.12.0")
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.14.0")
     // fenetre calee sur 50 Hz, rendus, plein ecran, manettes, souris ; son
-    implementation("fr.eloane.kit:kit-display-desktop:0.12.0")
-    implementation("fr.eloane.kit:kit-audio-desktop:0.12.0")
+    implementation("fr.eloane.kit:kit-display-desktop:0.14.0")
+    implementation("fr.eloane.kit:kit-audio-desktop:0.14.0")
 }
 
 val mainClassName = "fov.gs.desktop.GeneticSpecies"
