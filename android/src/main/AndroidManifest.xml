@@ -28,7 +28,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <meta-data android:name="fr.eloane.kit.GAME_ACTIVITY" android:value="fov.gs.android.GameActivity" />
+            <meta-data android:name="fr.eloane.kit.GAME_ACTIVITY" android:value="fr.eloane.gs.android.GameActivity" />
         </activity>
 
         <!-- le jeu : lance par PortLauncherActivity quand les fichiers sont prets -->

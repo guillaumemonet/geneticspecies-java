@@ -12,7 +12,6 @@ rootProject.name = "geneticspecies-java"
 includeBuild("../../amiga-port-kit")
 
 include("gs-core")
-include("gs-cli")
 include("gs-game")
 include("gs-desktop")
 

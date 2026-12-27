@@ -3,6 +3,7 @@ plugins {
 }
 
 allprojects {
+    group = "fr.eloane.gs"
     version = "0.3.0"
 }
 

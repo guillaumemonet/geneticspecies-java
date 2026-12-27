@@ -1,27 +1,32 @@
+# Construction
 .gradle/
 build/
 out/
 *.class
-.idea/
-*.iml
 local.properties
 
-# Aucune donnee du jeu d'origine dans ce depot : ni les archives Aminet, ni ce qu'on en
-# extrait. Le joueur fournit ses propres fichiers (licence Marble Eyes, GS-Licence.Txt).
+# IDE
+.idea/
+*.iml
+.vscode/
+nbproject/private/
+
+# Signature Android
+keystore.properties
+*.jks
+*.keystore
+
+# Données du jeu d'origine : jamais versionnées (ni les archives Aminet, ni ce qu'on en extrait)
 /sources/
 /extracted/
 *.lha
+*.lzx
+*.adf
+*.adz
+*.dms
+*.ipf
 *.png
 
-# Captures du moteur pour la documentation (pas des fichiers du jeu)
-!docs/screenshots/
+# Captures du moteur pour les README
 !docs/screenshots/*.jpg
-
-# Notes de travail locales (jamais dans le depot)
-CLAUDE.md
-CLAUDE.local.md
-.claude/
-
-# Signature Android (hors depot)
-keystore.properties
-*.jks
+!docs/screenshots/*.png

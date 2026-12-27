@@ -8,12 +8,16 @@ L'application livrée contient les bibliothèques suivantes, chacune sous sa lic
 | LWJGL 3.3 | BSD 3-Clause | https://github.com/LWJGL/lwjgl3 |
 | GLFW | zlib/libpng | https://www.glfw.org/license.html |
 | OpenAL Soft | LGPL 2.0 or later (separate, replaceable library) | https://github.com/kcat/openal-soft |
-| jemalloc | BSD 2-Clause | https://github.com/jemalloc/jemalloc |
+| TwelveMonkeys ImageIO (WebP) | BSD 3-Clause | https://github.com/haraldk/TwelveMonkeys |
 | Java runtime (Eclipse Temurin, OpenJDK) | GPL 2 with Classpath Exception, see `runtime/legal` | https://adoptium.net/ |
 
 ## LWJGL
 
 Copyright (c) 2012-present Lightweight Java Game Library. All rights reserved.
+
+## TwelveMonkeys ImageIO
+
+Copyright (c) 2008-present Harald Kuhr. All rights reserved.
 
 ## BSD 3-Clause
 

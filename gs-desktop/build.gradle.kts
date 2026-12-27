@@ -7,13 +7,13 @@ description = "Genetic Species sur PC : fenetre OpenGL (LWJGL), son OpenAL, lanc
 dependencies {
     implementation(project(":gs-game"))
     // logo du studio, recherche, import et telechargement des fichiers du jeu
-    implementation("fr.eloane.kit:kit-launcher-desktop:0.14.0")
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.14.1")
     // fenetre calee sur 50 Hz, rendus, plein ecran, manettes, souris ; son
-    implementation("fr.eloane.kit:kit-display-desktop:0.14.0")
-    implementation("fr.eloane.kit:kit-audio-desktop:0.14.0")
+    implementation("fr.eloane.kit:kit-display-desktop:0.14.1")
+    implementation("fr.eloane.kit:kit-audio-desktop:0.14.1")
 }
 
-val mainClassName = "fov.gs.desktop.GeneticSpecies"
+val mainClassName = "fr.eloane.gs.desktop.GeneticSpecies"
 
 application {
     mainClass.set(mainClassName)
@@ -106,7 +106,7 @@ val jpackage by tasks.registering(Exec::class) {
     val exe = launcher.get().metadata.installationPath.file("bin/jpackage").asFile.path
     commandLine(exe, "--type", "app-image", "--name", "GeneticSpecies",
         "--app-version", project.version.toString(),
-        "--vendor", "Portage Genetic Species",
+        "--vendor", "Eloane Studio",
         "--description", "Genetic Species (Marble Eyes, 1998), porte en Java",
         "--input", input.path, "--dest", out.path,
         "--main-jar", mainJar,
@@ -122,7 +122,7 @@ val jpackageZip by tasks.registering(Zip::class) {
     description = "Archive de l'application autonome, prete a publier"
     dependsOn(jpackage)
     from(packageDir)
-    from(rootProject.files("THIRD-PARTY.md")) { into("GeneticSpecies") }
+    from(rootProject.files("THIRD-PARTY.md", "LICENSE")) { into("GeneticSpecies") }
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     archiveFileName.set("geneticspecies-${project.version}-$platform.zip")
 }

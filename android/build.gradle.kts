@@ -17,7 +17,7 @@ repositories {
 }
 
 android {
-    namespace = "fov.gs.android"
+    namespace = "fr.eloane.gs.android"
     compileSdk = 36
 
     defaultConfig {
@@ -73,8 +73,8 @@ android {
 dependencies {
     // bibliotheque commune des portages (ports/amiga-port-kit) : lanceur (logo, recherche,
     // import et telechargement), ecran de jeu, mode 3D GLES, pad tactile ; son par AudioTrack
-    implementation("fr.eloane.kit:kit-display-android:0.14.0")
-    implementation("fr.eloane.kit:kit-audio-android:0.14.0")
+    implementation("fr.eloane.kit:kit-display-android:0.14.1")
+    implementation("fr.eloane.kit:kit-audio-android:0.14.1")
 }
 
 /** Copie config_adf.json (racine du depot) dans les assets, ou le lanceur commun le lit. */
