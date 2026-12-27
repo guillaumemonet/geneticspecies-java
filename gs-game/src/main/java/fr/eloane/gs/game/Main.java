@@ -865,8 +865,8 @@ public final class Main extends SimpleApplication {
                 messageView = new MessageView(font, assetManager, cam.getWidth(), cam.getHeight());
                 messageView.setLevel(level.alpha(), level.palette());
                 guiNode.attachChild(messageView.node());
-                messageText.setCullHint(fr.eloane.gs.engine.scene.Spatial.CullHint.Always);
-                healthText.setCullHint(fr.eloane.gs.engine.scene.Spatial.CullHint.Always);
+                messageText.removeFromParent();
+                healthText.removeFromParent();
             }
         } catch (IOException | RuntimeException e) {
             System.err.println("Police de l'interface illisible : " + e.getMessage());
