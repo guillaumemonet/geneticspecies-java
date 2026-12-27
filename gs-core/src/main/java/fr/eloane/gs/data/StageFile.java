@@ -69,7 +69,7 @@ public final class StageFile {
             }
         }
         try (Stream<Path> s = Files.list(dataDir)) {
-            for (Path p : s.sorted().toList()) {
+            for (Path p : s.sorted().collect(java.util.stream.Collectors.toList())) {
                 if (p.getFileName().toString().startsWith(prefix)) {
                     return new StageFile(GsFile.read(p));
                 }

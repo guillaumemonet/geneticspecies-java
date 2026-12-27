@@ -27,6 +27,10 @@ original program and from many tests of its behaviour (see [Origin of the source
 | ![Death](docs/screenshots/mort.jpg) | ![Installation](docs/screenshots/installation.jpg) |
 | Transmission terminated | First start: getting the game files |
 
+![Android version, touch pad](docs/screenshots/android.jpg)
+
+*Android version, touch pad*
+
 *These pictures are taken from this port running. The Genetic Species name, title, graphics and all original assets
 remain the property of their respective authors and rights holders (Marble Eyes Development).*
 

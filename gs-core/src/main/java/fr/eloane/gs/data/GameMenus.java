@@ -250,7 +250,7 @@ public final class GameMenus {
             }
             if ((c & 0x40) != 0) {
                 // champ : la ligne precedente est son libelle (deja terminee par 0x82)
-                if (!sb.isEmpty()) {
+                if (sb.length() > 0) {
                     lines.add(new Line(sb.toString(), Kind.TEXT, y, List.of()));
                     sb.setLength(0);
                 }
@@ -268,7 +268,7 @@ public final class GameMenus {
                 continue;
             }
             boolean choose = (c & 0x08) != 0;
-            if (!sb.isEmpty() || choose) {
+            if (sb.length() > 0 || choose) {
                 lines.add(new Line(sb.toString(), choose ? Kind.ITEM : Kind.TEXT, y, List.of()));
                 sb.setLength(0);
             }

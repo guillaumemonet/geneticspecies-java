@@ -149,7 +149,7 @@ public final class Level {
         return ALL_EXPLODES.computeIfAbsent(dir.toAbsolutePath().normalize(), d -> {
             List<ObjectFrames> list = new ArrayList<>();
             try (var files = Files.list(d)) {
-                for (Path p : files.filter(f -> f.getFileName().toString().endsWith(".Explode")).sorted().toList()) {
+                for (Path p : files.filter(f -> f.getFileName().toString().endsWith(".Explode")).sorted().collect(java.util.stream.Collectors.toList())) {
                     try {
                         list.add(new ObjectFrames(GsFile.read(p)));
                     } catch (IOException | RuntimeException e) {

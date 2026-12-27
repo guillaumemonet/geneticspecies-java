@@ -30,3 +30,6 @@ keystore.properties
 # Captures du moteur pour les README
 !docs/screenshots/*.jpg
 !docs/screenshots/*.png
+
+# Copies memoire de Java (peuvent contenir des secrets)
+*.hprof

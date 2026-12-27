@@ -50,7 +50,7 @@ public final class GameSave {
      */
     public static Path home() {
         String h = System.getProperty("gs.home");
-        return h != null ? Path.of(h) : Path.of(System.getProperty("user.home"), ".genetic-species-java");
+        return h != null ? java.nio.file.Paths.get(h) : java.nio.file.Paths.get(System.getProperty("user.home"), ".genetic-species-java");
     }
 
     public static Path defaultFile() {

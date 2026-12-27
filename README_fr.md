@@ -28,6 +28,10 @@ viennent du programme d'origine désassemblé et de nombreux tests de son compor
 | ![Mort](docs/screenshots/mort.jpg) | ![Installation](docs/screenshots/installation.jpg) |
 | Transmission terminated | Premier lancement : obtenir les fichiers du jeu |
 
+![Version Android, pad tactile](docs/screenshots/android.jpg)
+
+*Version Android, pad tactile*
+
 *Ces images sont tirées de ce portage en fonctionnement. Le nom, le titre, les graphismes et tous les éléments d'origine
 de Genetic Species restent la propriété de leurs auteurs et ayants droit respectifs (Marble Eyes Development).*
 

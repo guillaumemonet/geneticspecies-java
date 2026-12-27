@@ -4,7 +4,7 @@ plugins {
 
 allprojects {
     group = "fr.eloane.gs"
-    version = "0.3.0"
+    version = "0.4.0"
 }
 
 // le module android a son propre plugin (AGP)

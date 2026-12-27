@@ -62,7 +62,6 @@ public final class Main extends SimpleApplication {
     private LevelScene scene;
     private Node sceneRoot;
     private PlayerMovement movement;
-    private BitmapText hud;
     private BitmapText liftText;
     private BitmapText healthText;
     /** Resistance du joueur : force du corps incarne x multiplicateur du niveau (+0x40). */
@@ -798,7 +797,7 @@ public final class Main extends SimpleApplication {
     public static List<String> availableLevels(Path data) throws IOException {
         List<String> out = new ArrayList<>();
         try (Stream<Path> s = Files.list(data)) {
-            for (Path p : s.sorted().toList()) {
+            for (Path p : s.sorted().collect(java.util.stream.Collectors.toList())) {
                 Matcher m = LEVEL_MAP.matcher(p.getFileName().toString());
                 if (m.matches() && GsFile.isGsFile(Files.readAllBytes(p))) {
                     out.add(m.group(1));
@@ -814,9 +813,6 @@ public final class Main extends SimpleApplication {
         cam.setFrustumPerspective(70f, (float) cam.getWidth() / cam.getHeight(), 0.05f, 400f);
         flyCam.setDragToRotate(false);
 
-        hud = new BitmapText(guiFont);
-        hud.setLocalTranslation(8, cam.getHeight() - 8, 0);
-        guiNode.attachChild(hud);
         liftText = new BitmapText(guiFont);
         liftText.setColor(ColorRGBA.Yellow);
         liftText.setLocalTranslation(8, 60, 0);
@@ -1330,8 +1326,6 @@ public final class Main extends SimpleApplication {
         if (st != null && stageScript != null) {
             stageScript = new fr.eloane.gs.data.LevelScript(st, scriptVars, scriptLong);
         }
-        hud.setText("Genetic Species - niveau " + lvl.number() + "   |   ZQSD/WASD, souris, Espace ou E : ouvrir / "
-                + "actionner, F : vol libre, Page suiv./prec. : niveau, Echap : quitter");
     }
 
     private void changeLevel(int step) {
@@ -1753,7 +1747,7 @@ public final class Main extends SimpleApplication {
     private void updateHealth() {
         StringBuilder inv = new StringBuilder();
         for (int t : inventory) {
-            inv.append(inv.isEmpty() ? "" : ", ").append(String.format(Locale.ROOT, "objet %02X", t));
+            inv.append(inv.length() == 0 ? "" : ", ").append(String.format(Locale.ROOT, "objet %02X", t));
         }
         String hand = selected == 0 ? "arme du corps (objet " + bodyWeapon + ")"
                 : selected <= inventory.size() ? String.format(Locale.ROOT, "objet %02X", inventory.get(selected - 1))
@@ -1762,7 +1756,7 @@ public final class Main extends SimpleApplication {
         String rounds = w == null ? "" : w.unlimited() ? " (illimite)" : " (" + ammoOf(w) + " coups)";
         healthText.setText("Sante : " + health + "/" + maxHealth + "   Energie : " + energy + "   En main ["
                 + (selected + 1) + "] : " + hand + rounds + "   Inventaire (" + inventory.size() + "/"
-                + slotLimit() + ") : " + (inv.isEmpty() ? "vide" : inv) + "   [1-4 : choisir]");
+                + slotLimit() + ") : " + (inv.length() == 0 ? "vide" : inv) + "   [1-4 : choisir]");
         healthText.setColor(health > maxHealth * 3 / 10 ? ColorRGBA.Green : ColorRGBA.Orange);
         if (hudView != null) {
             List<Integer> items = new ArrayList<>();

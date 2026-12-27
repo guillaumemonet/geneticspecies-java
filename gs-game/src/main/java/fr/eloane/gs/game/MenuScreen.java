@@ -201,7 +201,7 @@ final class MenuScreen {
             case KeyInput.KEY_ESCAPE -> back();
             case KeyInput.KEY_RETURN, KeyInput.KEY_NUMPADENTER, KeyInput.KEY_SPACE -> activate(e);
             case KeyInput.KEY_BACK -> {
-                if (e != null && e.line().kind() == GameMenus.Kind.INPUT && !input.isEmpty()) {
+                if (e != null && e.line().kind() == GameMenus.Kind.INPUT && input.length() > 0) {
                     input.setLength(input.length() - 1);
                     render();
                 }
